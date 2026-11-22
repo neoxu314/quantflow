@@ -27,8 +27,12 @@ The [README](../../../README.md#testing) contains the build and test commands.
   provides progress and status. The run detail API carries the current progress
   snapshot for polling when the stream is unavailable.
 - Resume is for watchlist and task runs in `failed`, `partial`, `cancelled` or
-  `interrupted` with a usable checkpoint. It creates a new run and verifies the
-  recorded plan and data before reusing results. Run Again starts a fresh run.
+  `interrupted` with a usable checkpoint. The new run gets verified copies of
+  completed snapshots before enqueue. Run Again starts a fresh run.
+- For eligible incomplete runs without a readable final report, `GET /api/runs/{id}/report`
+  previews a partial report built from the checkpoint and verified snapshots. The
+  same endpoint with `download=true` returns the Markdown attachment. Export
+  uses the historical results and does not require the current Resume plan to match.
 - Delete follows verified manifest ownership. Preserve changed and unregistered
   files and legacy shared outputs. The worker must leave the active slot before
   deletion can finish.

@@ -132,8 +132,14 @@ Restart an idle Web service to load updated Python code, then refresh the browse
 Download and analysis progress use separate counts. The Progress panel reads the real log
 file and can recover its progress snapshot after a refresh. A partial, failed, cancelled or
 interrupted strategy Run shows **Resume** when its checkpoint passes validation. Resume
-creates a new Run with the original data cutoff and reuses verified results for completed
-stocks. **Run Again** fills a form for a new run at a new cutoff.
+copies verified completed work into an independent Run before queueing it. The new Run
+keeps the original data cutoff and retries unfinished stocks. **Run Again** pre-fills the
+New Run form for a fresh strategy Run with a new cutoff.
+
+When a finished Run has no final report but has verified completed work, open **Report**
+and select **Download partial report**. The Markdown includes the coverage and original
+cutoff. For Yahoo download failures and retry behavior, see the
+[run and data contracts](docs/reliability-and-data-contracts.md#下载进度与网络恢复).
 
 Keep the service on loopback for local use. The Web app supports filesystem browsing and
 editing project configuration and has no authentication layer.

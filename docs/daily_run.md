@@ -28,6 +28,12 @@
    脚本应按任务名查询 `task_directories`。早期运行可从其 `manifest.json` 查找原路径。
    日常备份与恢复条件见 [运行契约](reliability-and-data-contracts.md)。
 
+## 行情异常与恢复
+
+- 多只股票连续取数失败时，在 **Runs → Progress** 查看日志中的数据源和逐股原因。YahooQuery 和 YFinance 都依赖 Yahoo，网络路径异常时可能同时受影响。macOS 上的 Yahoo 行情请求可使用系统 HTTPS 代理。运行进程中的代理环境设置优先。
+- 网络恢复后，在 **Runs → Config** 使用 **Resume**。新 run 沿用原行情截止时刻，并补拉尚未完成的股票。恢复请求成功后，新 run 已拥有已完成股票的独立快照。
+- 如果只有部分结果，且 **Report** 页提供 **Download partial report**，可下载已核验的结果及覆盖率。未完成股票的信号仍未知。
+
 代码更新前让当前工作结束，并检查是否有待续跑的 checkpoint。检查点会校验原计划、
 指标参数、依赖版本及计算模块的语法树。新断点的指纹忽略 Python 注释和文档字符串。
 若恢复资格不通过，使用 **Run Again** 新建运行。它使用新的数据截止时点。
