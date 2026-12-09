@@ -211,7 +211,7 @@ def test_library_panel_indicators_tab(page: Page, e2e_url):
     page.locator("#library-indicators-panel").wait_for(state="visible", timeout=5000)
     page.locator("#library-indicators-table").wait_for(state="visible", timeout=5000)
     row_count = page.locator("#library-indicators-table > tr").count()
-    assert row_count == 9
+    assert row_count == 11
 
 
 def test_tab_navigation_includes_library(page: Page, e2e_url):

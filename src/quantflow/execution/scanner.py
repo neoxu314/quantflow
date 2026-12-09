@@ -27,6 +27,8 @@ INDICATOR_NAMES = {
     "brick_chart": "BrickChart",
     "washout": "Washout",
     "macd_depth": "MACDDepth",
+    "macd_atr": "MACDATR",
+    "distribution": "Distribution",
 }
 
 

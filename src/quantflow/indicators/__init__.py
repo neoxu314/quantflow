@@ -2,7 +2,14 @@
 
 from .base import IndicatorBase
 from .composer import IndicatorComposer
-from .custom import DualLineIndicator, BrickChartIndicator, WashoutIndicator, MACDDepthIndicator
+from .custom import (
+    DualLineIndicator,
+    BrickChartIndicator,
+    WashoutIndicator,
+    MACDDepthIndicator,
+    MACDATRIndicator,
+    DistributionIndicator,
+)
 
 __all__ = [
     "IndicatorBase",
@@ -11,4 +18,6 @@ __all__ = [
     "BrickChartIndicator",
     "WashoutIndicator",
     "MACDDepthIndicator",
+    "MACDATRIndicator",
+    "DistributionIndicator",
 ]

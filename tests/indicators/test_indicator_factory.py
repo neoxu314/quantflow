@@ -60,7 +60,7 @@ class TestIndicatorFactory:
         assert cls1.__name__ == "KDJIndicator"
 
     def test_create_all_configured_indicators(self):
-        """All 9 indicators in config/indicators.yaml can be created."""
+        """All 11 indicators in config/indicators.yaml can be created."""
         names_expected = [
             ("KDJ", "KDJIndicator"),
             ("MACD", "MACDIndicator"),
@@ -71,6 +71,8 @@ class TestIndicatorFactory:
             ("BrickChart", "BrickChartIndicator"),
             ("Washout", "WashoutIndicator"),
             ("MACDDepth", "MACDDepthIndicator"),
+            ("MACDATR", "MACDATRIndicator"),
+            ("Distribution", "DistributionIndicator"),
         ]
 
         IndicatorFactory._config = None

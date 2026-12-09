@@ -6,17 +6,23 @@ from quantflow.strategies.base import StrategyBase
 from quantflow.strategies.buy import (
     DailyBullishMidRangeBuy,
     DailyBullishOversoldBuy,
+    DailyBullishOversoldMacdAtrBuy,
+    DailyBullishOversoldMacdAtrCnBuy,
     DailyBullishOversoldMacdBuy,
 )
-from quantflow.strategies.sell import DualLineBearZoneSell, KDJDeadCrossSell
+from quantflow.strategies.sell import (
+    DualLineBearZoneSell,
+    KDJDeadCrossSell,
+    MainForceDistributionCnSell,
+)
 
 
 class TestStrategyRegistry:
     """Verify STRATEGY_REGISTRY contents."""
 
-    def test_registry_has_5_strategies(self):
-        """All five production strategies are registered."""
-        assert len(STRATEGY_REGISTRY) == 5
+    def test_registry_has_8_strategies(self):
+        """All eight production strategies are registered."""
+        assert len(STRATEGY_REGISTRY) == 8
 
     def test_registered_ids(self):
         """Expected strategy IDs exist."""
@@ -24,8 +30,11 @@ class TestStrategyRegistry:
             "daily_bull_mid_range",
             "daily_bull_oversold",
             "daily_bull_oversold_macd",
+            "daily_bull_oversold_macd_atr",
+            "daily_bull_oversold_macd_atr_cn",
             "kdj_dead_cross",
             "dual_line_bear",
+            "main_force_distribution_cn",
         }
         assert set(STRATEGY_REGISTRY.keys()) == expected
 
@@ -46,8 +55,11 @@ class TestGetStrategyClass:
             ("daily_bull_mid_range", DailyBullishMidRangeBuy),
             ("daily_bull_oversold", DailyBullishOversoldBuy),
             ("daily_bull_oversold_macd", DailyBullishOversoldMacdBuy),
+            ("daily_bull_oversold_macd_atr", DailyBullishOversoldMacdAtrBuy),
+            ("daily_bull_oversold_macd_atr_cn", DailyBullishOversoldMacdAtrCnBuy),
             ("kdj_dead_cross", KDJDeadCrossSell),
             ("dual_line_bear", DualLineBearZoneSell),
+            ("main_force_distribution_cn", MainForceDistributionCnSell),
         ],
     )
     def test_known_strategy_returns_class(self, strategy_id, expected_cls):
