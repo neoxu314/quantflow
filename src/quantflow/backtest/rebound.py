@@ -13,7 +13,7 @@ from quantflow.data import StockCode
 from quantflow.data.quality import daily_sessions, normalize_ohlcv, tradable_bars
 from quantflow.indicators.composer import IndicatorComposer
 from quantflow.indicators.factory import IndicatorFactory
-from quantflow.strategies.buy import DailyBullishOversoldBuy
+from quantflow.orchestration.registry import get_strategy_class
 
 SCENARIOS = ("first_oversold", "each_oversold_day", "recovery_confirmed")
 HORIZONS = (5, 10)
@@ -146,12 +146,12 @@ def _summarize(events):
 
 
 @IndicatorFactory.snapshot()
-def evaluate(frame, periods, fee_bps=2, slippage_bps=5):
+def evaluate(frame, periods, fee_bps=2, slippage_bps=5, strategy_id="daily_bull_oversold"):
     """Compare fixed entries, with at most one live position per symbol and scenario."""
     cost = (fee_bps + slippage_bps) / 10_000
     if not all(math.isfinite(v) and v >= 0 for v in (fee_bps, slippage_bps)) or cost >= 1:
         raise ValueError("Fee and slippage must be finite, nonnegative and total less than 100%")
-    strategy = DailyBullishOversoldBuy()
+    strategy = get_strategy_class(strategy_id)()
     studies = {
         (period, scenario, horizon): []
         for period in periods for scenario in SCENARIOS for horizon in HORIZONS
@@ -170,6 +170,7 @@ def evaluate(frame, periods, fee_bps=2, slippage_bps=5):
             events.extend(_trades(code, bars, signals[scenario], *periods[period], horizon, cost))
 
     return {
+        "strategy": strategy_id,
         "fee_bps_per_side": fee_bps,
         "slippage_bps_per_side": slippage_bps,
         "max_entry_delay_sessions": 2,
@@ -195,6 +196,7 @@ def main():
     parser.add_argument("--end", required=True)
     parser.add_argument("--fee-bps", type=float, default=2)
     parser.add_argument("--slippage-bps", type=float, default=5)
+    parser.add_argument("--strategy", default="daily_bull_oversold")
     args = parser.parse_args()
     start, holdout, end = [pd.Timestamp(d) for d in (args.start, args.holdout_start, args.end)]
     if not start < holdout < end:
@@ -206,7 +208,7 @@ def main():
         ),
         "holdout": (holdout.date().isoformat(), end.date().isoformat()),
     }
-    results = evaluate(frame, periods, args.fee_bps, args.slippage_bps)
+    results = evaluate(frame, periods, args.fee_bps, args.slippage_bps, strategy_id=args.strategy)
     results["input_sha256"] = hashlib.sha256(args.input.read_bytes()).hexdigest()
     results["symbols"] = sorted(frame.code.unique())
     atomic_json(args.output, results, register=False)

@@ -54,3 +54,8 @@ indicators:
     params:
       n1: 3
       n2: 21
+  MACDDepth:
+    enabled: true
+    params:
+      lookback_days: 10
+      threshold_m: 0.5

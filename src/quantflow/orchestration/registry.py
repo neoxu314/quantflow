@@ -4,6 +4,7 @@ from quantflow.strategies.base import StrategyBase
 from quantflow.strategies.buy import (
     DailyBullishMidRangeBuy,
     DailyBullishOversoldBuy,
+    DailyBullishOversoldMacdBuy,
 )
 from quantflow.strategies.sell import (
     KDJDeadCrossSell,
@@ -13,6 +14,7 @@ from quantflow.strategies.sell import (
 STRATEGY_REGISTRY: Dict[str, Type[StrategyBase]] = {
     "daily_bull_mid_range": DailyBullishMidRangeBuy,
     "daily_bull_oversold": DailyBullishOversoldBuy,
+    "daily_bull_oversold_macd": DailyBullishOversoldMacdBuy,
     "kdj_dead_cross": KDJDeadCrossSell,
     "dual_line_bear": DualLineBearZoneSell,
 }

@@ -6,6 +6,7 @@ from quantflow.strategies.base import StrategyBase
 from quantflow.strategies.buy import (
     DailyBullishMidRangeBuy,
     DailyBullishOversoldBuy,
+    DailyBullishOversoldMacdBuy,
 )
 from quantflow.strategies.sell import DualLineBearZoneSell, KDJDeadCrossSell
 
@@ -13,15 +14,16 @@ from quantflow.strategies.sell import DualLineBearZoneSell, KDJDeadCrossSell
 class TestStrategyRegistry:
     """Verify STRATEGY_REGISTRY contents."""
 
-    def test_registry_has_4_strategies(self):
-        """All four production strategies are registered."""
-        assert len(STRATEGY_REGISTRY) == 4
+    def test_registry_has_5_strategies(self):
+        """All five production strategies are registered."""
+        assert len(STRATEGY_REGISTRY) == 5
 
     def test_registered_ids(self):
         """Expected strategy IDs exist."""
         expected = {
             "daily_bull_mid_range",
             "daily_bull_oversold",
+            "daily_bull_oversold_macd",
             "kdj_dead_cross",
             "dual_line_bear",
         }
@@ -43,6 +45,7 @@ class TestGetStrategyClass:
         [
             ("daily_bull_mid_range", DailyBullishMidRangeBuy),
             ("daily_bull_oversold", DailyBullishOversoldBuy),
+            ("daily_bull_oversold_macd", DailyBullishOversoldMacdBuy),
             ("kdj_dead_cross", KDJDeadCrossSell),
             ("dual_line_bear", DualLineBearZoneSell),
         ],

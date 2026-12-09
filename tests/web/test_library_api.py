@@ -70,7 +70,7 @@ class TestLibraryIndicatorsEndpoint:
         assert resp.status_code == 200
         data = resp.json()
         assert "indicators" in data
-        assert len(data["indicators"]) == 8
+        assert len(data["indicators"]) == 9
 
     def test_indicator_has_all_fields(self):
         from quantflow.web.api.library import router

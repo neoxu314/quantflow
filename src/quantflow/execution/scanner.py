@@ -26,6 +26,7 @@ INDICATOR_NAMES = {
     "dual_line": "DualLine",
     "brick_chart": "BrickChart",
     "washout": "Washout",
+    "macd_depth": "MACDDepth",
 }
 
 

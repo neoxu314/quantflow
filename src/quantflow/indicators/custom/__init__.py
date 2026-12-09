@@ -3,5 +3,6 @@
 from .dual_line import DualLineIndicator
 from .brick_chart import BrickChartIndicator
 from .washout_short_term import WashoutIndicator
+from .macd_depth import MACDDepthIndicator
 
-__all__ = ["DualLineIndicator", "BrickChartIndicator", "WashoutIndicator"]
+__all__ = ["DualLineIndicator", "BrickChartIndicator", "WashoutIndicator", "MACDDepthIndicator"]
