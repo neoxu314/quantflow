@@ -6,6 +6,7 @@ from .washout_short_term import WashoutIndicator
 from .macd_depth import MACDDepthIndicator
 from .macd_atr import MACDATRIndicator
 from .distribution import DistributionIndicator
+from .dual_line_trend import DualLineTrendIndicator
 
 __all__ = [
     "DualLineIndicator",
@@ -14,4 +15,5 @@ __all__ = [
     "MACDDepthIndicator",
     "MACDATRIndicator",
     "DistributionIndicator",
+    "DualLineTrendIndicator",
 ]

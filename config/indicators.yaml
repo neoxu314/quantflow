@@ -42,6 +42,16 @@ indicators:
       - 28
       - 57
       - 114
+  DualLineTrend:
+    enabled: true
+    params:
+      slope_window: 5
+      atr_period: 14
+      min_long_slope_atr: 0.01
+      min_short_slope_atr: -0.15
+      min_spread_atr: 0.2
+      max_bull_days: 90
+      max_bull_gain_pct: 0.80
   BrickChart:
     enabled: true
     params:

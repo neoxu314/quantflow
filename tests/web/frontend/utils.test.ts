@@ -7,6 +7,9 @@ import {
     formatStockCode,
     isActiveRunStatus,
     mdToHtml,
+    countMarkdownTasks,
+    toggleMarkdownTask,
+    buildStrategyNotesTemplate,
 } from "@utils";
 
 it("renders report markup while preserving raw tags and entities as text", () => {
@@ -21,6 +24,30 @@ it("renders both report bullet styles", () => {
     const html = mdToHtml("* First\n- Second");
     expect(html).toContain('<li class="ml-4 list-disc">First</li>');
     expect(html).toContain('<li class="ml-4 list-disc">Second</li>');
+});
+
+it("renders interactive task checkboxes, blockquotes and counts/toggles tasks cleanly", () => {
+    const md = "> Scope note\n\n- [ ] **First** todo\n- [x] Done item\n- [ ] Second todo\n";
+    const html = mdToHtml(md);
+    expect(html).toContain("<blockquote");
+    expect(html).toContain('data-task-index="0"');
+    expect(html).toContain('data-task-index="1" checked');
+    expect(html).toContain('data-task-index="2"');
+    expect(html).toContain("<strong>First</strong> todo");
+    expect(countMarkdownTasks(md)).toEqual({ open: 2, done: 1 });
+
+    const toggled = toggleMarkdownTask(md, 0);
+    expect(countMarkdownTasks(toggled)).toEqual({ open: 1, done: 2 });
+    expect(toggled).toContain("- [x] **First** todo");
+    expect(toggled).toContain("- [ ] Second todo");
+
+    const untoggled = toggleMarkdownTask(toggled, 1);
+    expect(untoggled).toContain("- [ ] Done item");
+
+    const tpl = buildStrategyNotesTemplate("MyStrategy");
+    expect(tpl).toContain("# MyStrategy 研发笔记");
+    expect(tpl).toContain("## 待优化目标");
+    expect(countMarkdownTasks(tpl).open).toBeGreaterThan(0);
 });
 
 describe("MARKET_SUFFIX", () => {

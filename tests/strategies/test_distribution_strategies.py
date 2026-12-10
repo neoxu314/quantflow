@@ -26,8 +26,8 @@ def _make_cn_test_df(n: int = 110) -> pd.DataFrame:
             "low": [16.8] * n,
             "close": [17.0] * n,
             "volume": [800.0] * n,
-            "short_trend_line": [18.0] * n,
-            "long_short_line": [16.0] * n,
+            "short_trend_line": [15.0 if i < 20 else 17.8 + (i - 20) * 0.01 for i in range(n)],
+            "long_short_line": [15.8 + i * 0.01 for i in range(n)],
             "J": [10.0] * n,
             "MACD": [0.0] * n,
             "macd_prev_atr": [2.0] * n,
@@ -64,7 +64,7 @@ class TestDailyBullishOversoldMacdAtrCnBuy:
         assert strat.signal_type == "buy"
         assert "仅限A股" in (strat.__doc__ or "")
         req_names = [ind.name for ind in strat.get_required_indicators()]
-        assert req_names == ["DualLine", "KDJ", "MACD", "MACDATR", "Distribution"]
+        assert req_names == ["DualLine", "KDJ", "MACD", "MACDATR", "DualLineTrend", "Distribution"]
 
     def test_blocks_entry_during_distribution_cooldown_and_recovers_after(self):
         df = _make_cn_test_df(110)
@@ -97,6 +97,7 @@ class TestDailyBullishOversoldMacdAtrCnBuy:
             "KDJ": {"enabled": True, "params": {}},
             "MACD": {"enabled": True, "params": {}},
             "MACDATR": {"enabled": True, "params": {}},
+            "DualLineTrend": {"enabled": True, "params": {}},
             "Distribution": {"enabled": True, "params": {"cooldown_days": 5}},
         }
         with patch.object(IndicatorFactory, "_load_config", return_value=base_cfg):

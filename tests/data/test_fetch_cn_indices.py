@@ -9,7 +9,7 @@ Run:
     pytest tests/data/test_fetch_cn_indices.py -v
 """
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pandas as pd
 import yaml
@@ -120,6 +120,14 @@ class TestCNIndicesConfig:
 
         assert "沪深300" in CN_INDICES
         assert CN_INDICES["沪深300"]["symbol"] == "000300"
+
+    def test_has_csi1000(self):
+        """Should include CSI 1000 (中证1000)."""
+        from quantflow.data.fetch_cn_indices import CN_INDICES
+
+        assert "中证1000" in CN_INDICES
+        assert CN_INDICES["中证1000"]["symbol"] == "000852"
+        assert CN_INDICES["中证1000"]["filename"] == "zhongzheng_1000.yaml"
 
 
 class TestFetchCnIndex:
@@ -277,3 +285,30 @@ class TestFetchCnIndex:
         codes = [item["code"] for item in data["items"]]
         assert "600000.SH" in codes
         assert "000001.SZ" in codes
+
+    @patch("quantflow.data.fetch_cn_indices.ak")
+    def test_fetch_csindex_source(self, mock_ak, tmp_path):
+        """Should fetch from CSIndex columns when source='csindex'."""
+        from quantflow.data.fetch_cn_indices import fetch_cn_index
+
+        mock_ak.index_stock_cons_csindex.return_value = pd.DataFrame([
+            {"成分券代码": "688001", "成分券名称": "华兴源创"},
+            {"成分券代码": "002001", "成分券名称": "新和成"},
+        ])
+
+        fetch_cn_index(
+            index_name="中证1000",
+            symbol="000852",
+            en_name="CSI 1000",
+            filename="zhongzheng_1000.yaml",
+            output_dir=tmp_path,
+            source="csindex",
+        )
+
+        mock_ak.index_stock_cons_csindex.assert_called_once_with(symbol="000852")
+        yaml_file = tmp_path / "zhongzheng_1000.yaml"
+        assert yaml_file.exists()
+        data = yaml.safe_load(yaml_file.read_text(encoding="utf-8"))
+        assert data["name"] == "中证1000_Components"
+        assert [item["code"] for item in data["items"]] == ["688001.SH", "002001.SZ"]
+        assert all(item["tags"] == ["中证1000"] for item in data["items"])

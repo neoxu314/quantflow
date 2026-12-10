@@ -1,5 +1,6 @@
 name: Nasdaq 100_Components
 description: Auto-generated Nasdaq 100 components from Wikipedia
+updated_at: '2026-12-10T08:41:28Z'
 items:
 - code: ADBE.US
   name: Adobe Inc.
@@ -61,6 +62,10 @@ items:
   name: ASML Holding
   tags:
   - Nasdaq 100
+- code: ALAB.US
+  name: Astera Labs
+  tags:
+  - Nasdaq 100
 - code: ADSK.US
   name: Autodesk
   tags:
@@ -89,10 +94,6 @@ items:
   name: Cadence Design Systems
   tags:
   - Nasdaq 100
-- code: CHTR.US
-  name: Charter Communications
-  tags:
-  - Nasdaq 100
 - code: CTAS.US
   name: Cintas
   tags:
@@ -103,10 +104,6 @@ items:
   - Nasdaq 100
 - code: CCEP.US
   name: Coca-Cola Europacific Partners
-  tags:
-  - Nasdaq 100
-- code: CTSH.US
-  name: Cognizant
   tags:
   - Nasdaq 100
 - code: CMCSA.US
@@ -121,8 +118,8 @@ items:
   name: Copart
   tags:
   - Nasdaq 100
-- code: CSGP.US
-  name: CoStar Group
+- code: CRWV.US
+  name: CoreWeave
   tags:
   - Nasdaq 100
 - code: COST.US
@@ -153,10 +150,6 @@ items:
   name: DoorDash
   tags:
   - Nasdaq 100
-- code: EA.US
-  name: Electronic Arts
-  tags:
-  - Nasdaq 100
 - code: EXC.US
   name: Exelon
   tags:
@@ -181,16 +174,16 @@ items:
   name: Gilead Sciences
   tags:
   - Nasdaq 100
+- code: HONA.US
+  name: Honeywell Aerospace
+  tags:
+  - Nasdaq 100
 - code: HON.US
-  name: Honeywell
+  name: Honeywell Technologies
   tags:
   - Nasdaq 100
 - code: IDXX.US
   name: Idexx Laboratories
-  tags:
-  - Nasdaq 100
-- code: INSM.US
-  name: Insmed Incorporated
   tags:
   - Nasdaq 100
 - code: INTC.US
@@ -213,16 +206,16 @@ items:
   name: KLA Corporation
   tags:
   - Nasdaq 100
-- code: KHC.US
-  name: Kraft Heinz
-  tags:
-  - Nasdaq 100
 - code: LRCX.US
   name: Lam Research
   tags:
   - Nasdaq 100
 - code: LIN.US
   name: Linde plc
+  tags:
+  - Nasdaq 100
+- code: LITE.US
+  name: Lumentum
   tags:
   - Nasdaq 100
 - code: MAR.US
@@ -257,6 +250,10 @@ items:
   name: MicroStrategy
   tags:
   - Nasdaq 100
+- code: MRNA.US
+  name: Moderna
+  tags:
+  - Nasdaq 100
 - code: MDLZ.US
   name: Mondelez International
   tags:
@@ -267,6 +264,10 @@ items:
   - Nasdaq 100
 - code: MNST.US
   name: Monster Beverage
+  tags:
+  - Nasdaq 100
+- code: NBIS.US
+  name: Nebius Group
   tags:
   - Nasdaq 100
 - code: NFLX.US
@@ -325,6 +326,10 @@ items:
   name: Regeneron Pharmaceuticals
   tags:
   - Nasdaq 100
+- code: RKLB.US
+  name: Rocket Lab
+  tags:
+  - Nasdaq 100
 - code: ROP.US
   name: Roper Technologies
   tags:
@@ -345,6 +350,10 @@ items:
   name: Shopify
   tags:
   - Nasdaq 100
+- code: SPCX.US
+  name: SpaceX
+  tags:
+  - Nasdaq 100
 - code: SBUX.US
   name: Starbucks
   tags:
@@ -361,6 +370,10 @@ items:
   name: Take-Two Interactive
   tags:
   - Nasdaq 100
+- code: TER.US
+  name: Teradyne
+  tags:
+  - Nasdaq 100
 - code: TSLA.US
   name: Tesla, Inc.
   tags:
@@ -373,20 +386,12 @@ items:
   name: Thomson Reuters
   tags:
   - Nasdaq 100
-- code: VRSK.US
-  name: Verisk Analytics
-  tags:
-  - Nasdaq 100
 - code: VRTX.US
   name: Vertex Pharmaceuticals
   tags:
   - Nasdaq 100
 - code: WMT.US
   name: Walmart
-  tags:
-  - Nasdaq 100
-- code: WBD.US
-  name: Warner Bros. Discovery
   tags:
   - Nasdaq 100
 - code: WDC.US
@@ -399,9 +404,5 @@ items:
   - Nasdaq 100
 - code: XEL.US
   name: Xcel Energy
-  tags:
-  - Nasdaq 100
-- code: ZS.US
-  name: Zscaler
   tags:
   - Nasdaq 100

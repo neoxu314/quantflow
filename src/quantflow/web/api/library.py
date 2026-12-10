@@ -5,16 +5,67 @@ Provides endpoints to expose registered strategies and available indicators.
 from __future__ import annotations
 
 import inspect
-import yaml
+import re
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import yaml
 from fastapi import APIRouter, HTTPException
-from typing import Any, Dict, List
 
 # Router for API endpoints under /api/library
 router = APIRouter(prefix="/api/library", tags=["Library"])
 
 PROJECT_ROOT: Path = Path(__file__).resolve().parents[4]
 INDICATORS_YAML: Path = PROJECT_ROOT / "config" / "indicators.yaml"
+STRATEGY_NOTES_DIR: Path = PROJECT_ROOT / "docs" / "strategy_notes"
+
+_OPEN_TODO_RE = re.compile(r"^\s*[-*]\s+\[\s\]\s+", re.MULTILINE)
+_DONE_TODO_RE = re.compile(r"^\s*[-*]\s+\[[xX]\]\s+", re.MULTILINE)
+
+
+def _get_registered_strategy(strategy_id: str):
+    """Look up a strategy class by registry ID or raise 404."""
+    from quantflow.orchestration.registry import STRATEGY_REGISTRY
+
+    cls = STRATEGY_REGISTRY.get(strategy_id)
+    if cls is None:
+        raise HTTPException(status_code=404, detail=f"Unknown strategy: {strategy_id}")
+    return cls
+
+
+def _parse_note_stats(content: str) -> Dict[str, Any]:
+    """Summarize whether a note is non-empty and how many Markdown todos it tracks."""
+    open_count = len(_OPEN_TODO_RE.findall(content))
+    done_count = len(_DONE_TODO_RE.findall(content))
+    return {
+        "has_notes": bool(content.strip()),
+        "open_todo_count": open_count,
+        "done_todo_count": done_count,
+    }
+
+
+def _note_path_for(strategy_id: str) -> Path:
+    return STRATEGY_NOTES_DIR / f"{strategy_id}.md"
+
+
+def _read_strategy_note(strategy_id: str) -> Dict[str, Any]:
+    """Read a strategy's research note file and return content plus summary metadata."""
+    note_file = _note_path_for(strategy_id)
+    content = ""
+    updated_at: Optional[str] = None
+    if note_file.is_file():
+        content = note_file.read_text(encoding="utf-8")
+        mtime = note_file.stat().st_mtime
+        updated_at = datetime.fromtimestamp(mtime, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    stats = _parse_note_stats(content)
+    return {
+        "content": content,
+        **stats,
+        "updated_at": updated_at,
+        "path": f"docs/strategy_notes/{strategy_id}.md",
+    }
 
 
 @router.get("/strategies")
@@ -54,6 +105,7 @@ def get_library_strategies():
                     except Exception:
                         pass
 
+            note_meta = _read_strategy_note(sid)
             result.append({
                 "id": sid,
                 "name": name,
@@ -61,11 +113,56 @@ def get_library_strategies():
                 "description": description,
                 "min_lookback_days": min_lookback,
                 "required_indicators": req_inds,
+                "has_notes": note_meta["has_notes"],
+                "open_todo_count": note_meta["open_todo_count"],
+                "done_todo_count": note_meta["done_todo_count"],
+                "notes_updated_at": note_meta["updated_at"],
             })
 
         return {"strategies": result}
     except ImportError:
         return {"strategies": [], "error": "Strategy registry not available"}
+
+
+@router.get("/strategies/{strategy_id}/notes")
+def get_strategy_notes(strategy_id: str):
+    """Return the Markdown research notes and optimization todos for a strategy."""
+    cls = _get_registered_strategy(strategy_id)
+    note_data = _read_strategy_note(strategy_id)
+    return {
+        "strategy_id": strategy_id,
+        "strategy_name": cls.__name__,
+        **note_data,
+    }
+
+
+@router.put("/strategies/{strategy_id}/notes")
+def update_strategy_notes(strategy_id: str, payload: Dict[str, Any]):
+    """Save or clear Markdown research notes for a registered strategy."""
+    cls = _get_registered_strategy(strategy_id)
+    content = payload.get("content")
+    if not isinstance(content, str):
+        raise HTTPException(status_code=400, detail="Note content must be a string")
+
+    normalized = content.replace("\r\n", "\n")
+    note_file = _note_path_for(strategy_id)
+
+    try:
+        if normalized.strip() == "":
+            note_file.unlink(missing_ok=True)
+        else:
+            STRATEGY_NOTES_DIR.mkdir(parents=True, exist_ok=True)
+            note_file.write_text(normalized.rstrip("\n") + "\n", encoding="utf-8")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save strategy notes: {str(e)}")
+
+    note_data = _read_strategy_note(strategy_id)
+    return {
+        "success": True,
+        "strategy_id": strategy_id,
+        "strategy_name": cls.__name__,
+        **note_data,
+    }
 
 
 @router.get("/indicators")

@@ -75,10 +75,16 @@ def create_app():
     app.include_router(runs_api.router)
     app.include_router(presets_api.router)
 
+    class _NoCacheStaticFiles(StaticFiles):
+        async def get_response(self, path: str, scope):
+            response = await super().get_response(path, scope)
+            response.headers["Cache-Control"] = "no-cache"
+            return response
+
     # Serve static files (frontend)
     static_dir = Path(__file__).parent / "static"
     if static_dir.exists():
-        app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="static")
+        app.mount("/", _NoCacheStaticFiles(directory=str(static_dir), html=True), name="static")
 
     return app
 

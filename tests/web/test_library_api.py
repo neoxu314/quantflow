@@ -60,6 +60,98 @@ class TestLibraryStrategiesEndpoint:
             assert len(strat["description"]) > 10
 
 
+class TestLibraryStrategyNotesEndpoints:
+    def test_get_notes_missing_returns_empty_metadata(self, tmp_path):
+        from quantflow.web.api import library as library_module
+
+        notes_dir = tmp_path / "strategy_notes"
+        with patch.object(library_module, "STRATEGY_NOTES_DIR", notes_dir):
+            app = FastAPI()
+            app.include_router(library_module.router)
+            client = TestClient(app)
+
+            resp = client.get("/api/library/strategies/daily_bull_oversold/notes")
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["strategy_id"] == "daily_bull_oversold"
+            assert data["strategy_name"] == "DailyBullishOversoldBuy"
+            assert data["content"] == ""
+            assert data["has_notes"] is False
+            assert data["open_todo_count"] == 0
+            assert data["done_todo_count"] == 0
+            assert data["updated_at"] is None
+            assert data["path"] == "docs/strategy_notes/daily_bull_oversold.md"
+
+    def test_put_then_get_and_list_notes_roundtrip(self, tmp_path):
+        from quantflow.web.api import library as library_module
+
+        notes_dir = tmp_path / "strategy_notes"
+        with patch.object(library_module, "STRATEGY_NOTES_DIR", notes_dir):
+            app = FastAPI()
+            app.include_router(library_module.router)
+            client = TestClient(app)
+
+            markdown = "# Test Notes\n\n## 待优化目标\n- [ ] Task one\n- [x] Task done\n"
+            put_resp = client.put(
+                "/api/library/strategies/daily_bull_oversold_macd_atr_cn/notes",
+                json={"content": markdown},
+            )
+            assert put_resp.status_code == 200
+            put_data = put_resp.json()
+            assert put_data["success"] is True
+            assert put_data["has_notes"] is True
+            assert put_data["open_todo_count"] == 1
+            assert put_data["done_todo_count"] == 1
+            assert put_data["updated_at"] is not None
+
+            note_file = notes_dir / "daily_bull_oversold_macd_atr_cn.md"
+            assert note_file.is_file()
+            assert note_file.read_text(encoding="utf-8") == markdown
+
+            list_resp = client.get("/api/library/strategies").json()
+            target = next(
+                s for s in list_resp["strategies"] if s["id"] == "daily_bull_oversold_macd_atr_cn"
+            )
+            assert target["has_notes"] is True
+            assert target["open_todo_count"] == 1
+            assert target["done_todo_count"] == 1
+            assert target["notes_updated_at"] == put_data["updated_at"]
+
+            # Clearing content deletes the note file cleanly
+            clear_resp = client.put(
+                "/api/library/strategies/daily_bull_oversold_macd_atr_cn/notes",
+                json={"content": "   \n"},
+            )
+            assert clear_resp.status_code == 200
+            assert clear_resp.json()["has_notes"] is False
+            assert not note_file.exists()
+
+    def test_notes_rejects_unknown_strategy_and_non_string(self, tmp_path):
+        from quantflow.web.api import library as library_module
+
+        notes_dir = tmp_path / "strategy_notes"
+        with patch.object(library_module, "STRATEGY_NOTES_DIR", notes_dir):
+            app = FastAPI()
+            app.include_router(library_module.router)
+            client = TestClient(app)
+
+            assert client.get("/api/library/strategies/unknown_id/notes").status_code == 404
+            assert (
+                client.put(
+                    "/api/library/strategies/..%2F..%2Fetc%2Fpasswd/notes",
+                    json={"content": "x"},
+                ).status_code
+                == 404
+            )
+            assert (
+                client.put(
+                    "/api/library/strategies/daily_bull_oversold/notes",
+                    json={"content": 123},
+                ).status_code
+                == 400
+            )
+
+
 class TestLibraryIndicatorsEndpoint:
     def test_returns_indicator_list(self):
         from quantflow.web.api.library import router
@@ -70,7 +162,7 @@ class TestLibraryIndicatorsEndpoint:
         assert resp.status_code == 200
         data = resp.json()
         assert "indicators" in data
-        assert len(data["indicators"]) == 11
+        assert len(data["indicators"]) == 12
 
     def test_indicator_has_all_fields(self):
         from quantflow.web.api.library import router

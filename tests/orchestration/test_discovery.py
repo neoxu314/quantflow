@@ -31,10 +31,18 @@ class TestDiscoverIndicators:
             assert sn in names, f"Expected standard indicator {sn}"
 
     def test_discovers_custom_indicators(self):
-        """Includes custom indicators (DualLine, BrickChart, Washout, MACDDepth, MACDATR, Distribution)."""
+        """Includes custom indicators (DualLine, BrickChart, Washout, MACDDepth, MACDATR, Distribution, DualLineTrend)."""
         result = discover_indicators()
         names = [i["name"] for i in result]
-        custom_names = {"DualLine", "BrickChart", "Washout", "MACDDepth", "MACDATR", "Distribution"}
+        custom_names = {
+            "DualLine",
+            "BrickChart",
+            "Washout",
+            "MACDDepth",
+            "MACDATR",
+            "Distribution",
+            "DualLineTrend",
+        }
         for cn in custom_names:
             assert cn in names, f"Expected custom indicator {cn}"
 
@@ -44,7 +52,7 @@ class TestDiscoverIndicators:
         standard = [i for i in result if i["category"] == "standard"]
         custom = [i for i in result if i["category"] == "custom"]
         assert len(standard) >= 5, f"Expected at least 5 standard, got {len(standard)}"
-        assert len(custom) >= 6, f"Expected at least 6 custom, got {len(custom)}"
+        assert len(custom) >= 7, f"Expected at least 7 custom, got {len(custom)}"
 
     def test_lookback_bars_is_number(self):
         """All discovered indicators have a numeric lookback_bars."""
@@ -53,6 +61,6 @@ class TestDiscoverIndicators:
             assert isinstance(item["lookback_bars"], int), f"lookback_bars not int for {item['name']}"
 
     def test_total_count(self):
-        """Total indicators: 5 standard + 6 custom = 11."""
+        """Total indicators: 5 standard + 7 custom = 12."""
         result = discover_indicators()
-        assert len(result) == 11
+        assert len(result) == 12

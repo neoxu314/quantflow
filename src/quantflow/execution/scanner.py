@@ -24,6 +24,7 @@ INDICATOR_NAMES = {
     "boll": "BOLL",
     "vol_ma": "VolumeMA",
     "dual_line": "DualLine",
+    "dual_line_trend": "DualLineTrend",
     "brick_chart": "BrickChart",
     "washout": "Washout",
     "macd_depth": "MACDDepth",

@@ -1,5 +1,6 @@
 name: S&P 500_Components
 description: Auto-generated S&P 500 components from Wikipedia
+updated_at: '2026-12-10T08:41:27Z'
 items:
 - code: MMM.US
   name: 3M
@@ -27,10 +28,6 @@ items:
   - S&P 500
 - code: AMD.US
   name: Advanced Micro Devices
-  tags:
-  - S&P 500
-- code: AES.US
-  name: AES Corporation
   tags:
   - S&P 500
 - code: AFL.US
@@ -213,10 +210,6 @@ items:
   name: AutoZone
   tags:
   - S&P 500
-- code: AVB.US
-  name: AvalonBay Communities
-  tags:
-  - S&P 500
 - code: AVY.US
   name: Avery Dennison
   tags:
@@ -253,10 +246,6 @@ items:
   name: Best Buy
   tags:
   - S&P 500
-- code: TECH.US
-  name: Bio-Techne
-  tags:
-  - S&P 500
 - code: BIIB.US
   name: Biogen
   tags:
@@ -273,7 +262,11 @@ items:
   name: Block, Inc.
   tags:
   - S&P 500
-- code: BK.US
+- code: BE.US
+  name: Bloom Energy
+  tags:
+  - S&P 500
+- code: BNY.US
   name: BNY Mellon
   tags:
   - S&P 500
@@ -309,10 +302,6 @@ items:
   name: Brown–Forman
   tags:
   - S&P 500
-- code: BLDR.US
-  name: Builders FirstSource
-  tags:
-  - S&P 500
 - code: BG.US
   name: Bunge Global
   tags:
@@ -333,10 +322,6 @@ items:
   name: Camden Property Trust
   tags:
   - S&P 500
-- code: CPB.US
-  name: Campbell's Company (The)
-  tags:
-  - S&P 500
 - code: COF.US
   name: Capital One
   tags:
@@ -346,7 +331,7 @@ items:
   tags:
   - S&P 500
 - code: CCL.US
-  name: Carnival
+  name: Carnival Corporation
   tags:
   - S&P 500
 - code: CARR.US
@@ -489,10 +474,6 @@ items:
   name: Comfort Systems USA
   tags:
   - S&P 500
-- code: CAG.US
-  name: Conagra Brands
-  tags:
-  - S&P 500
 - code: COP.US
   name: ConocoPhillips
   tags:
@@ -525,20 +506,12 @@ items:
   name: Corpay
   tags:
   - S&P 500
-- code: CTVA.US
-  name: Corteva
-  tags:
-  - S&P 500
 - code: CSGP.US
   name: CoStar Group
   tags:
   - S&P 500
 - code: COST.US
   name: Costco
-  tags:
-  - S&P 500
-- code: CTRA.US
-  name: Coterra
   tags:
   - S&P 500
 - code: CRH.US
@@ -665,7 +638,7 @@ items:
   name: eBay Inc.
   tags:
   - S&P 500
-- code: SATS.US
+- code: ECHO.US
   name: EchoStar
   tags:
   - S&P 500
@@ -679,10 +652,6 @@ items:
   - S&P 500
 - code: EW.US
   name: Edwards Lifesciences
-  tags:
-  - S&P 500
-- code: EA.US
-  name: Electronic Arts
   tags:
   - S&P 500
 - code: ELV.US
@@ -705,10 +674,6 @@ items:
   name: EOG Resources
   tags:
   - S&P 500
-- code: EPAM.US
-  name: EPAM Systems
-  tags:
-  - S&P 500
 - code: EQT.US
   name: EQT Corporation
   tags:
@@ -719,10 +684,6 @@ items:
   - S&P 500
 - code: EQIX.US
   name: Equinix
-  tags:
-  - S&P 500
-- code: EQR.US
-  name: Equity Residential
   tags:
   - S&P 500
 - code: ERIE.US
@@ -743,6 +704,10 @@ items:
   - S&P 500
 - code: EVRG.US
   name: Evergy
+  tags:
+  - S&P 500
+- code: P.US
+  name: Everpure
   tags:
   - S&P 500
 - code: ES.US
@@ -797,6 +762,14 @@ items:
   name: FedEx
   tags:
   - S&P 500
+- code: FDXF.US
+  name: FedEx Freight
+  tags:
+  - S&P 500
+- code: FERG.US
+  name: Ferguson Enterprises
+  tags:
+  - S&P 500
 - code: FIS.US
   name: Fidelity National Information Services
   tags:
@@ -815,6 +788,10 @@ items:
   - S&P 500
 - code: FISV.US
   name: Fiserv
+  tags:
+  - S&P 500
+- code: FLEX.US
+  name: Flex Ltd.
   tags:
   - S&P 500
 - code: F.US
@@ -949,8 +926,12 @@ items:
   name: Home Depot (The)
   tags:
   - S&P 500
+- code: HONA.US
+  name: Honeywell Aerospace
+  tags:
+  - S&P 500
 - code: HON.US
-  name: Honeywell
+  name: Honeywell Technologies
   tags:
   - S&P 500
 - code: HRL.US
@@ -999,6 +980,10 @@ items:
   - S&P 500
 - code: ITW.US
   name: Illinois Tool Works
+  tags:
+  - S&P 500
+- code: ILMN.US
+  name: Illumina, Inc.
   tags:
   - S&P 500
 - code: INCY.US
@@ -1083,10 +1068,6 @@ items:
   - S&P 500
 - code: JPM.US
   name: JPMorgan Chase
-  tags:
-  - S&P 500
-- code: KVUE.US
-  name: Kenvue
   tags:
   - S&P 500
 - code: KDP.US
@@ -1213,6 +1194,10 @@ items:
   name: Martin Marietta Materials
   tags:
   - S&P 500
+- code: MRVL.US
+  name: Marvell Technology
+  tags:
+  - S&P 500
 - code: MAS.US
   name: Masco
   tags:
@@ -1230,7 +1215,7 @@ items:
   tags:
   - S&P 500
 - code: MCK.US
-  name: McKesson Corporation
+  name: McKesson
   tags:
   - S&P 500
 - code: MDT.US
@@ -1277,10 +1262,6 @@ items:
   name: Moderna
   tags:
   - S&P 500
-- code: TAP.US
-  name: Molson Coors Beverage Company
-  tags:
-  - S&P 500
 - code: MDLZ.US
   name: Mondelez International
   tags:
@@ -1310,7 +1291,7 @@ items:
   tags:
   - S&P 500
 - code: MSCI.US
-  name: MSCI Inc.
+  name: MSCI
   tags:
   - S&P 500
 - code: NDAQ.US
@@ -1390,11 +1371,15 @@ items:
   tags:
   - S&P 500
 - code: ORLY.US
-  name: O’Reilly Automotive
+  name: O'Reilly Automotive
   tags:
   - S&P 500
 - code: OXY.US
   name: Occidental Petroleum
+  tags:
+  - S&P 500
+- code: OKTA.US
+  name: Okta, Inc.
   tags:
   - S&P 500
 - code: ODFL.US
@@ -1435,10 +1420,6 @@ items:
   - S&P 500
 - code: PANW.US
   name: Palo Alto Networks
-  tags:
-  - S&P 500
-- code: PSKY.US
-  name: Paramount Skydance Corporation
   tags:
   - S&P 500
 - code: PH.US
@@ -1485,10 +1466,6 @@ items:
   name: PNC Financial Services
   tags:
   - S&P 500
-- code: POOL.US
-  name: Pool Corporation
-  tags:
-  - S&P 500
 - code: PPG.US
   name: PPG Industries
   tags:
@@ -1517,12 +1494,12 @@ items:
   name: Prudential Financial
   tags:
   - S&P 500
-- code: PEG.US
-  name: Public Service Enterprise Group
-  tags:
-  - S&P 500
 - code: PTC.US
   name: PTC Inc.
+  tags:
+  - S&P 500
+- code: PEG.US
+  name: Public Service Enterprise Group
   tags:
   - S&P 500
 - code: PSA.US
@@ -1533,20 +1510,20 @@ items:
   name: PulteGroup
   tags:
   - S&P 500
-- code: PWR.US
-  name: Quanta Services
+- code: Q.US
+  name: Qnity Electronics
   tags:
   - S&P 500
 - code: QCOM.US
   name: Qualcomm
   tags:
   - S&P 500
-- code: DGX.US
-  name: Quest Diagnostics
+- code: PWR.US
+  name: Quanta Services
   tags:
   - S&P 500
-- code: Q.US
-  name: Qnity Electronics
+- code: DGX.US
+  name: Quest Diagnostics
   tags:
   - S&P 500
 - code: RL.US
@@ -1557,8 +1534,8 @@ items:
   name: Raymond James Financial
   tags:
   - S&P 500
-- code: RTX.US
-  name: RTX Corporation
+- code: RDDT.US
+  name: Reddit
   tags:
   - S&P 500
 - code: O.US
@@ -1593,6 +1570,10 @@ items:
   name: Robinhood Markets
   tags:
   - S&P 500
+- code: RKT.US
+  name: Rocket Companies
+  tags:
+  - S&P 500
 - code: ROK.US
   name: Rockwell Automation
   tags:
@@ -1611,6 +1592,10 @@ items:
   - S&P 500
 - code: RCL.US
   name: Royal Caribbean Group
+  tags:
+  - S&P 500
+- code: RTX.US
+  name: RTX Corporation
   tags:
   - S&P 500
 - code: SPGI.US
@@ -1645,12 +1630,20 @@ items:
   name: ServiceNow
   tags:
   - S&P 500
+- code: SN.US
+  name: SharkNinja
+  tags:
+  - S&P 500
 - code: SHW.US
   name: Sherwin-Williams
   tags:
   - S&P 500
 - code: SPG.US
   name: Simon Property Group
+  tags:
+  - S&P 500
+- code: SKYD.US
+  name: Skydance
   tags:
   - S&P 500
 - code: SWKS.US
@@ -1785,10 +1778,6 @@ items:
   name: TKO Group Holdings
   tags:
   - S&P 500
-- code: TTD.US
-  name: Trade Desk (The)
-  tags:
-  - S&P 500
 - code: TSCO.US
   name: Tractor Supply
   tags:
@@ -1811,6 +1800,10 @@ items:
   - S&P 500
 - code: TFC.US
   name: Truist Financial
+  tags:
+  - S&P 500
+- code: TWLO.US
+  name: Twilio
   tags:
   - S&P 500
 - code: TYL.US
@@ -1865,6 +1858,10 @@ items:
   name: Valero Energy
   tags:
   - S&P 500
+- code: VEEV.US
+  name: Veeva Systems
+  tags:
+  - S&P 500
 - code: VTR.US
   name: Ventas
   tags:
@@ -1909,8 +1906,16 @@ items:
   name: Vistra Corp.
   tags:
   - S&P 500
+- code: VMRK.US
+  name: Vivmark Residential
+  tags:
+  - S&P 500
 - code: VMC.US
   name: Vulcan Materials Company
+  tags:
+  - S&P 500
+- code: VYLR.US
+  name: Vylor
   tags:
   - S&P 500
 - code: WRB.US
@@ -1931,10 +1936,6 @@ items:
   - S&P 500
 - code: DIS.US
   name: Walt Disney Company (The)
-  tags:
-  - S&P 500
-- code: WBD.US
-  name: Warner Bros. Discovery
   tags:
   - S&P 500
 - code: WM.US

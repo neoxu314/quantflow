@@ -22,10 +22,14 @@ def test_static_js_served():
 
     app = create_app()
     with TestClient(app) as client:
+        page = client.get("/")
+        assert page.headers.get("cache-control") == "no-cache"
+        assert '"/utils.js": "/utils.js?v=' in page.text
         for asset in ("/app.js", "/utils.js"):
             resp = client.get(asset)
             assert resp.status_code == 200
             assert "javascript" in resp.headers["content-type"]
+            assert resp.headers.get("cache-control") == "no-cache"
 
 
 def test_unknown_api_route_returns_404():

@@ -193,3 +193,256 @@ it("reports errors from opening the run folder", async () => {
     expect(fetchApi).toHaveBeenCalledWith("/api/runs/scan-1/open-folder", expect.objectContaining({ method: "POST" }));
     expect(element("#toast-message").textContent).toBe("Folder is missing");
 });
+
+describe("Library strategy research notes drawer", () => {
+    it("renders todo badges on strategy cards, toggles checkboxes and saves edited notes", async () => {
+        const strategyInfo = {
+            id: "daily_bull_oversold_macd_atr_cn",
+            name: "DailyBullishOversoldMacdAtrCnBuy",
+            type: "buy",
+            description: "CN oversold strategy",
+            min_lookback_days: 114,
+            required_indicators: ["DualLine", "KDJ", "MACD", "MACDATR", "Distribution"],
+            has_notes: true,
+            open_todo_count: 1,
+            done_todo_count: 1,
+            notes_updated_at: "2026-12-10T07:00:00Z",
+        };
+        let savedMarkdown = "# Notes\n\n## 待优化目标\n- [ ] 双线斜率过滤\n- [x] 出货冷却期\n";
+        routes.set("GET /api/library/strategies", { strategies: [strategyInfo] });
+        routes.set("GET /api/library/strategies/daily_bull_oversold_macd_atr_cn/notes", {
+            strategy_id: "daily_bull_oversold_macd_atr_cn",
+            strategy_name: "DailyBullishOversoldMacdAtrCnBuy",
+            content: savedMarkdown,
+            has_notes: true,
+            open_todo_count: 1,
+            done_todo_count: 1,
+            updated_at: "2026-12-10T07:00:00Z",
+            path: "docs/strategy_notes/daily_bull_oversold_macd_atr_cn.md",
+        });
+
+        await renderApp();
+
+        const notesBtn = element<HTMLButtonElement>('[data-strategy-id="daily_bull_oversold_macd_atr_cn"]');
+        expect(notesBtn.textContent).toContain("1 待优化");
+
+        notesBtn.click();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(element("#modal-strategy-notes").classList.contains("hidden")).toBe(false);
+        expect(element("#strategy-notes-preview").textContent).toContain("双线斜率过滤");
+
+        // Toggle checkbox directly in preview mode -> triggers immediate PUT
+        routes.set(
+            "PUT /api/library/strategies/daily_bull_oversold_macd_atr_cn/notes",
+            {
+                success: true,
+                strategy_id: "daily_bull_oversold_macd_atr_cn",
+                strategy_name: "DailyBullishOversoldMacdAtrCnBuy",
+                content: "# Notes\n\n## 待优化目标\n- [x] 双线斜率过滤\n- [x] 出货冷却期\n",
+                has_notes: true,
+                open_todo_count: 0,
+                done_todo_count: 2,
+                updated_at: "2026-12-10T07:05:00Z",
+                path: "docs/strategy_notes/daily_bull_oversold_macd_atr_cn.md",
+            }
+        );
+
+        const firstCheckbox = element<HTMLInputElement>('#strategy-notes-preview input[data-task-index="0"]');
+        firstCheckbox.checked = true;
+        firstCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
+        await vi.advanceTimersByTimeAsync(0);
+
+        const putCall = fetchApi.mock.calls.find(
+            ([url, options]) =>
+                url === "/api/library/strategies/daily_bull_oversold_macd_atr_cn/notes"
+                && options?.method === "PUT"
+        );
+        expect(putCall).toBeTruthy();
+        expect(JSON.parse(putCall![1].body).content).toContain("- [x] 双线斜率过滤");
+        expect(element('[data-strategy-id="daily_bull_oversold_macd_atr_cn"]').textContent).toContain("已完成 2 项");
+    });
+
+    it("supports creating notes from template in edit/split mode and saving", async () => {
+        routes.set("GET /api/library/strategies", {
+            strategies: [
+                {
+                    id: "daily_bull_oversold",
+                    name: "DailyBullishOversoldBuy",
+                    type: "buy",
+                    description: "Base oversold strategy",
+                    min_lookback_days: 114,
+                    required_indicators: ["DualLine", "KDJ"],
+                    has_notes: false,
+                    open_todo_count: 0,
+                    done_todo_count: 0,
+                    notes_updated_at: null,
+                },
+            ],
+        });
+        routes.set("GET /api/library/strategies/daily_bull_oversold/notes", {
+            strategy_id: "daily_bull_oversold",
+            strategy_name: "DailyBullishOversoldBuy",
+            content: "",
+            has_notes: false,
+            open_todo_count: 0,
+            done_todo_count: 0,
+            updated_at: null,
+            path: "docs/strategy_notes/daily_bull_oversold.md",
+        });
+
+        await renderApp();
+        element<HTMLButtonElement>('[data-strategy-id="daily_bull_oversold"]').click();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(element("#strategy-notes-empty").classList.contains("hidden")).toBe(false);
+        element("#btn-notes-empty-template").click();
+        expect(element("#strategy-notes-empty").classList.contains("hidden")).toBe(true);
+        const textarea = element<HTMLTextAreaElement>("#strategy-notes-textarea");
+        expect(textarea.value).toContain("DailyBullishOversoldBuy 研发笔记");
+
+        routes.set("PUT /api/library/strategies/daily_bull_oversold/notes", {
+            success: true,
+            strategy_id: "daily_bull_oversold",
+            strategy_name: "DailyBullishOversoldBuy",
+            content: textarea.value,
+            has_notes: true,
+            open_todo_count: 2,
+            done_todo_count: 0,
+            updated_at: "2026-12-10T07:10:00Z",
+            path: "docs/strategy_notes/daily_bull_oversold.md",
+        });
+
+        element("#btn-save-strategy-notes").click();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(element("#toast-message").textContent).toBe("研发笔记已保存");
+        expect(element('[data-strategy-id="daily_bull_oversold"]').textContent).toContain("2 待优化");
+    });
+});
+
+describe("New Run Watchlist strategy selection", () => {
+    it("leaves all strategies unchecked by default and supports clear button", async () => {
+        routes.set("GET /api/strategies", {
+            strategies: [
+                { id: "daily_bull_oversold", name: "DailyBullishOversoldBuy", type: "buy" },
+                { id: "daily_bull_oversold_macd_atr_cn", name: "DailyBullishOversoldMacdAtrCnBuy", type: "buy" },
+                { id: "kdj_dead_cross", name: "KDJDeadCrossSell", type: "sell" },
+            ],
+        });
+        routes.set("GET /api/watchlists", [
+            { filename: "cn.yaml", name: "CN", itemCount: 5, path: "watchlists/cn.yaml" },
+        ]);
+
+        await renderApp();
+        element("#btn-new-run").click();
+        element('[data-type="watchlist_run"]').click();
+
+        const boxes = Array.from(
+            document.querySelectorAll<HTMLInputElement>("#run-strategy-checkboxes input")
+        );
+        expect(boxes).toHaveLength(3);
+        expect(boxes.every(b => !b.checked)).toBe(true);
+        expect(element("#run-cli-preview").textContent).not.toContain("--strategies");
+
+        boxes[1].checked = true;
+        boxes[1].dispatchEvent(new Event("change", { bubbles: true }));
+        expect(element("#run-cli-preview").textContent).toContain(
+            "--strategies daily_bull_oversold_macd_atr_cn"
+        );
+
+        element("#btn-clear-run-strategies").click();
+        expect(boxes.every(b => !b.checked)).toBe(true);
+        expect(element("#run-cli-preview").textContent).not.toContain("--strategies");
+    });
+});
+
+describe("Watchlists grouping, readonly index mode and refresh controls", () => {
+    it("groups custom and index watchlists, locks index editing, and supports single/global refresh", async () => {
+        const initialLists = [
+            {
+                filename: "personal.yaml",
+                name: "My_Custom",
+                itemCount: 1,
+                path: "watchlists/personal.yaml",
+                kind: "custom",
+                readonly: false,
+            },
+            {
+                filename: "hushen_300.yaml",
+                name: "沪深300_Components",
+                itemCount: 300,
+                path: "watchlists/hushen_300.yaml",
+                kind: "index",
+                readonly: true,
+                market: "CN",
+                marketLabel: "A股指数",
+                updatedAt: "2026-06-01T00:00:00Z",
+                scheduleLabel: "每半年调样（6月/12月中旬）",
+                nextRebalanceDate: "2026-12-14",
+                updateRecommended: true,
+                updateReason: "已过 2026-06-15 定期调样生效日，建议更新",
+            },
+        ];
+        routes.set("GET /api/watchlists", initialLists);
+        routes.set("GET /api/watchlists/hushen_300.yaml", {
+            filename: "hushen_300.yaml",
+            name: "沪深300_Components",
+            description: "HS 300",
+            items: [{ code: "600519.SH", name: "贵州茅台", tags: ["沪深300"] }],
+            kind: "index",
+            readonly: true,
+            market: "CN",
+            marketLabel: "A股指数",
+            updatedAt: "2026-06-01T00:00:00Z",
+            scheduleLabel: "每半年调样（6月/12月中旬）",
+            nextRebalanceDate: "2026-12-14",
+            updateRecommended: true,
+            updateReason: "已过 2026-06-15 定期调样生效日，建议更新",
+        });
+
+        await renderApp();
+
+        const sidebarText = element("#watchlist-list").textContent || "";
+        expect(sidebarText).toContain("自定义自选 (1)");
+        expect(sidebarText).toContain("指数成分股 (1)");
+        expect(sidebarText).toContain("建议更新");
+        expect(document.querySelector('.wl-delete-btn[data-filename="personal.yaml"]')).not.toBeNull();
+        expect(document.querySelector('.wl-delete-btn[data-filename="hushen_300.yaml"]')).toBeNull();
+
+        // Select read-only index watchlist
+        element('[data-filename="hushen_300.yaml"]').click();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(element("#watchlist-kind-badge").textContent).toContain("只读");
+        expect(element("#btn-add-stock").classList.contains("hidden")).toBe(true);
+        expect(element("#btn-batch-import").classList.contains("hidden")).toBe(true);
+        expect(element("#btn-refresh-watchlist").classList.contains("hidden")).toBe(false);
+        expect(element("#watchlist-index-banner").textContent).toContain("已过 2026-06-15");
+        expect(document.querySelectorAll("#stock-table .delete-stock-btn")).toHaveLength(0);
+
+        // Single index refresh
+        routes.set("POST /api/watchlists/hushen_300.yaml/refresh", {
+            ok: true,
+            filename: "hushen_300.yaml",
+            name: "沪深300_Components",
+            itemCount: 300,
+            addedCount: 2,
+            removedCount: 2,
+        });
+        element("#btn-refresh-watchlist").click();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(element("#toast-message").textContent).toContain("已更新：共 300 只（+2 / -2）");
+
+        // Global refresh all indices
+        routes.set("POST /api/watchlists/refresh-indices", {
+            success: true,
+            total: 7,
+            succeeded: 7,
+            failed: 0,
+            results: [],
+        });
+        element("#btn-refresh-all-indices").click();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(element("#toast-message").textContent).toContain("全部 7 个指数成分股已更新到最新");
+    });
+});

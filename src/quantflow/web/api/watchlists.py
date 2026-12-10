@@ -5,6 +5,13 @@ from typing import List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from quantflow.data.index_catalog import (
+    build_watchlist_metadata,
+    is_index_watchlist,
+    refresh_all_index_watchlists,
+    refresh_index_watchlist,
+)
+
 router = APIRouter(prefix="/api", tags=["Watchlists"])
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
@@ -30,6 +37,15 @@ class WatchlistSummary(BaseModel):
     name: str
     itemCount: int
     path: str
+    kind: str = "custom"
+    readonly: bool = False
+    market: Optional[str] = None
+    marketLabel: Optional[str] = None
+    updatedAt: Optional[str] = None
+    scheduleLabel: Optional[str] = None
+    nextRebalanceDate: Optional[str] = None
+    updateRecommended: bool = False
+    updateReason: str = ""
 
 
 class SearchResult(BaseModel):
@@ -53,13 +69,36 @@ def list_watchlists():
     for yfile in sorted(WATCHLISTS_DIR.glob("*.yaml")):
         with open(yfile, "r", encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
+        meta = build_watchlist_metadata(yfile.name, data, yfile)
         summaries.append(WatchlistSummary(
             filename=yfile.name,
             name=data.get("name", yfile.stem),
             itemCount=len(data.get("items", [])),
             path=f"watchlists/{yfile.name}",
+            **meta,
         ))
     return summaries
+
+
+@router.post("/watchlists/refresh-indices")
+def refresh_all_indices():
+    """Refresh all built-in index watchlists from their official sources."""
+    _ensure_watchlists_dir()
+    return refresh_all_index_watchlists(WATCHLISTS_DIR)
+
+
+@router.post("/watchlists/{filename}/refresh")
+def refresh_single_index(filename: str):
+    """Refresh one built-in index watchlist from its official source."""
+    if "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    if not is_index_watchlist(filename):
+        raise HTTPException(status_code=400, detail=f"Not a built-in index watchlist: {filename}")
+    _ensure_watchlists_dir()
+    try:
+        return refresh_index_watchlist(filename, WATCHLISTS_DIR)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @router.get("/watchlists/{filename:path}")
@@ -74,11 +113,13 @@ def get_watchlist(filename: str):
     with open(filepath, "r", encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
 
+    meta = build_watchlist_metadata(filename, data, filepath)
     return {
         "filename": filename,
         "name": data.get("name", ""),
         "description": data.get("description", ""),
         "items": data.get("items", []),
+        **meta,
     }
 
 
@@ -93,6 +134,11 @@ def save_watchlist(filename: str, watchlist: WatchlistModel):
     # Validate filename is safe (no path traversal)
     if "/" in filename or "\\" in filename:
         raise HTTPException(status_code=400, detail="Invalid filename")
+    if is_index_watchlist(filename):
+        raise HTTPException(
+            status_code=403,
+            detail="指数成分股为只读列表，请使用刷新功能同步官方成分股",
+        )
 
     filepath = WATCHLISTS_DIR / filename
 
@@ -117,6 +163,8 @@ def delete_watchlist(filename: str):
     """Delete a watchlist file."""
     if "/" in filename or "\\" in filename:
         raise HTTPException(status_code=400, detail="Invalid filename")
+    if is_index_watchlist(filename):
+        raise HTTPException(status_code=403, detail="内置指数成分股不可删除")
 
     filepath = WATCHLISTS_DIR / filename
     if not filepath.exists():

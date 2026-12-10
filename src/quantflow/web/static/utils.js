@@ -65,16 +65,28 @@ export function escapeHtml(value) {
     return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
         .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
+const TASK_LINE_RE = /^(\s*[-*]\s+\[)([ xX])(\]\s+.*)$/;
 export function mdToHtml(md) {
-    let html = escapeHtml(md)
-        .replace(/^### (.+)$/gm, '<h3 class="text-lg font-semibold mt-4">$1</h3>')
-        .replace(/^## (.+)$/gm, '<h2 class="text-xl font-semibold mt-6">$1</h2>')
-        .replace(/^# (.+)$/gm, '<h1 class="text-2xl font-bold mt-8">$1</h1>')
+    let taskIdx = 0;
+    let html = escapeHtml(md.replace(/\r\n/g, "\n"))
+        .replace(/^### (.+)$/gm, '<h3 class="text-base font-semibold text-gray-900 mt-4 mb-1">$1</h3>')
+        .replace(/^## (.+)$/gm, '<h2 class="text-lg font-semibold text-gray-900 mt-5 mb-2 pb-1 border-b border-gray-100">$1</h2>')
+        .replace(/^# (.+)$/gm, '<h1 class="text-xl font-bold text-gray-900 mt-6 mb-2">$1</h1>')
+        .replace(/^---+\s*$/gm, '<hr class="my-4 border-gray-200">')
+        .replace(/^&gt;\s*(.+)$/gm, '<blockquote class="border-l-4 border-blue-200 bg-blue-50/50 pl-3 py-1.5 my-2 text-sm text-gray-700 rounded-r">$1</blockquote>')
         .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
         .replace(/\*(.+?)\*/g, "<em>$1</em>")
         .replace(/`([^`]+)`/g, '<code class="bg-gray-100 px-1 rounded text-xs">$1</code>')
-        .replace(/\*\s+(.+?)(?=\n|$)/gm, '<li class="ml-4 list-disc">$1</li>')
-        .replace(/^[-•]\s+(.+?)(?=\n|$)/gm, '<li class="ml-4 list-disc">$1</li>');
+        .replace(/^\s*[-*]\s+\[( |x|X)\]\s+(.+?)(?=\n|$)/gm, (_match, mark, text) => {
+        const checked = mark.toLowerCase() === "x";
+        const idx = taskIdx++;
+        const checkedAttr = checked ? " checked" : "";
+        const textCls = checked ? "line-through text-gray-400" : "text-gray-800";
+        return `<li class="flex items-start gap-2 my-1.5 list-none text-sm"><input type="checkbox" class="md-task-checkbox mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600 cursor-pointer flex-shrink-0" data-task-index="${idx}"${checkedAttr}><span class="${textCls}">${text}</span></li>`;
+    })
+        .replace(/^\*\s+(.+?)(?=\n|$)/gm, '<li class="ml-4 list-disc">$1</li>')
+        .replace(/^[-•]\s+(.+?)(?=\n|$)/gm, '<li class="ml-4 list-disc">$1</li>')
+        .replace(/^\d+\.\s+(.+?)(?=\n|$)/gm, '<li class="ml-5 list-decimal text-sm text-gray-700 my-0.5">$1</li>');
     html = html.replace(/((?:\|.+\|\n?)+)/g, (match) => {
         const rows = match.trim().split("\n").filter(r => !r.match(/^\|-+[-| ]+$/));
         if (rows.length < 2)
@@ -90,4 +102,55 @@ export function mdToHtml(md) {
     });
     html = html.replace(/^(?!<\/?[a-zA-Z\/\d])((?!$).+)$/gm, '<p class="text-sm text-gray-700 mb-1">$1</p>');
     return html;
+}
+export function countMarkdownTasks(md) {
+    let open = 0;
+    let done = 0;
+    for (const line of md.replace(/\r\n/g, "\n").split("\n")) {
+        const m = line.match(TASK_LINE_RE);
+        if (!m)
+            continue;
+        if (m[2].toLowerCase() === "x")
+            done += 1;
+        else
+            open += 1;
+    }
+    return { open, done };
+}
+export function toggleMarkdownTask(md, taskIndex) {
+    if (taskIndex < 0)
+        return md;
+    let current = 0;
+    return md
+        .replace(/\r\n/g, "\n")
+        .split("\n")
+        .map(line => {
+        const m = line.match(TASK_LINE_RE);
+        if (!m)
+            return line;
+        if (current === taskIndex) {
+            current += 1;
+            const nextMark = m[2].toLowerCase() === "x" ? " " : "x";
+            return `${m[1]}${nextMark}${m[3]}`;
+        }
+        current += 1;
+        return line;
+    })
+        .join("\n");
+}
+export function buildStrategyNotesTemplate(strategyName) {
+    return [
+        `# ${strategyName} 研发笔记`,
+        "",
+        "## 待优化目标",
+        "- [ ] 记录待验证的改进点与预期效果",
+        "- [ ] 补充样本测试与对比回测指标",
+        "",
+        "## 讨论结论与设计权衡",
+        "- 核心逻辑与参数取舍说明",
+        "",
+        "## 实盘案例与验证记录",
+        "- 代表性成功案例 / 误报或漏报案例复盘",
+        "",
+    ].join("\n");
 }

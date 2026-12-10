@@ -1,8 +1,13 @@
 name: DJIA_Components
 description: Auto-generated DJIA components from Wikipedia
+updated_at: '2026-12-10T08:41:29Z'
 items:
 - code: MMM.US
   name: 3M
+  tags:
+  - DJIA
+- code: GOOGL.US
+  name: Alphabet (Class A)
   tags:
   - DJIA
 - code: AXP.US
@@ -54,7 +59,7 @@ items:
   tags:
   - DJIA
 - code: HON.US
-  name: Honeywell
+  name: Honeywell Technologies
   tags:
   - DJIA
 - code: IBM.US
@@ -102,15 +107,11 @@ items:
   tags:
   - DJIA
 - code: TRV.US
-  name: Travelers Companies, Inc.
+  name: Travelers
   tags:
   - DJIA
 - code: UNH.US
   name: UnitedHealth Group
-  tags:
-  - DJIA
-- code: VZ.US
-  name: Verizon
   tags:
   - DJIA
 - code: V.US

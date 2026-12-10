@@ -1,8 +1,45 @@
 name: 创业板指_Components
 description: Auto-generated ChiNext (创业板指) constituents from akshare
+updated_at: '2026-12-10T08:38:36Z'
 items:
-- code: 300100.SZ
-  name: 双林股份
+- code: 300390.SZ
+  name: 天华新能
+  tags:
+  - 创业板指
+- code: 300475.SZ
+  name: 香农芯创
+  tags:
+  - 创业板指
+- code: 300620.SZ
+  name: 光库科技
+  tags:
+  - 创业板指
+- code: 300672.SZ
+  name: 国科微
+  tags:
+  - 创业板指
+- code: 300757.SZ
+  name: 罗博特科
+  tags:
+  - 创业板指
+- code: 300953.SZ
+  name: 震裕科技
+  tags:
+  - 创业板指
+- code: 301217.SZ
+  name: 铜冠铜箔
+  tags:
+  - 创业板指
+- code: 301377.SZ
+  name: 鼎泰高科
+  tags:
+  - 创业板指
+- code: 301526.SZ
+  name: 国际复材
+  tags:
+  - 创业板指
+- code: 301550.SZ
+  name: 斯菱智驱
   tags:
   - 创业板指
 - code: 300255.SZ
@@ -45,10 +82,6 @@ items:
   name: 全志科技
   tags:
   - 创业板指
-- code: 300679.SZ
-  name: 电连技术
-  tags:
-  - 创业板指
 - code: 300857.SZ
   name: 协创数据
   tags:
@@ -87,10 +120,6 @@ items:
   - 创业板指
 - code: 300677.SZ
   name: 英科医疗
-  tags:
-  - 创业板指
-- code: 300735.SZ
-  name: 光弘科技
   tags:
   - 创业板指
 - code: 300002.SZ
@@ -177,10 +206,6 @@ items:
   name: 中伟股份
   tags:
   - 创业板指
-- code: 300957.SZ
-  name: 贝泰妮
-  tags:
-  - 创业板指
 - code: 300979.SZ
   name: 华利集团
   tags:
@@ -249,20 +274,12 @@ items:
   name: 深信服
   tags:
   - 创业板指
-- code: 300529.SZ
-  name: 健帆生物
-  tags:
-  - 创业板指
 - code: 300760.SZ
   name: 迈瑞医疗
   tags:
   - 创业板指
 - code: 300750.SZ
   name: 宁德时代
-  tags:
-  - 创业板指
-- code: 300601.SZ
-  name: 康泰生物
   tags:
   - 创业板指
 - code: 300285.SZ
@@ -289,16 +306,8 @@ items:
   name: 亿联网络
   tags:
   - 创业板指
-- code: 300676.SZ
-  name: 华大基因
-  tags:
-  - 创业板指
 - code: 300316.SZ
   name: 晶盛机电
-  tags:
-  - 创业板指
-- code: 300558.SZ
-  name: 贝达药业
   tags:
   - 创业板指
 - code: 300450.SZ
@@ -369,20 +378,12 @@ items:
   name: 宋城股份
   tags:
   - 创业板指
-- code: 300146.SZ
-  name: 汤臣倍健
-  tags:
-  - 创业板指
 - code: 300122.SZ
   name: 智飞生物
   tags:
   - 创业板指
 - code: 300124.SZ
   name: 汇川技术
-  tags:
-  - 创业板指
-- code: 300142.SZ
-  name: 沃森生物
   tags:
   - 创业板指
 - code: 300001.SZ

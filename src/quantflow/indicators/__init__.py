@@ -9,6 +9,7 @@ from .custom import (
     MACDDepthIndicator,
     MACDATRIndicator,
     DistributionIndicator,
+    DualLineTrendIndicator,
 )
 
 __all__ = [
@@ -20,4 +21,5 @@ __all__ = [
     "MACDDepthIndicator",
     "MACDATRIndicator",
     "DistributionIndicator",
+    "DualLineTrendIndicator",
 ]

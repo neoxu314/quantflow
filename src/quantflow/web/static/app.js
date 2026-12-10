@@ -1,4 +1,4 @@
-import { SETTINGS_FIELD_MAP, getNestedValue, setNestedValue, formatStockCode, isActiveRunStatus, escapeHtml, mdToHtml } from "./utils.js";
+import { SETTINGS_FIELD_MAP, getNestedValue, setNestedValue, formatStockCode, isActiveRunStatus, escapeHtml, mdToHtml, countMarkdownTasks, toggleMarkdownTask, buildStrategyNotesTemplate } from "./utils.js";
 const state = {
     watchlists: [],
     selectedWatchlist: null,
@@ -15,6 +15,14 @@ const state = {
     libraryStrategies: [],
     libraryIndicators: [],
     currentIndicatorConfig: null,
+    activeNotesStrategyId: null,
+    notesSavedContent: "",
+    notesDraftContent: "",
+    notesMode: "preview",
+    notesDirty: false,
+    notesSaving: false,
+    refreshingWatchlist: null,
+    refreshingAllIndices: false,
 };
 async function api(path, options = {}) {
     const resp = await fetch(path, {
@@ -462,13 +470,23 @@ function populateRunFormFields(type) {
     }
     else if (type === "watchlist_run") {
         const sel = document.getElementById("run-watchlist-select");
-        sel.innerHTML = state.watchlists.map(w => `<option value="${w.path}">${w.name} (${w.itemCount} stocks)</option>`).join("");
+        const customLists = state.watchlists.filter(w => !isIndexWatchlistItem(w));
+        const indexLists = state.watchlists.filter(w => isIndexWatchlistItem(w));
+        const renderOption = (w) => `<option value="${escapeHtml(w.path)}">${escapeHtml(w.name)} (${w.itemCount} stocks)</option>`;
+        if (customLists.length > 0 && indexLists.length > 0) {
+            sel.innerHTML =
+                `<optgroup label="自定义自选">${customLists.map(renderOption).join("")}</optgroup>` +
+                    `<optgroup label="指数成分股">${indexLists.map(renderOption).join("")}</optgroup>`;
+        }
+        else {
+            sel.innerHTML = state.watchlists.map(renderOption).join("");
+        }
         const stratDiv = document.getElementById("run-strategy-checkboxes");
         stratDiv.innerHTML = state.strategies
             .map((s) => {
             const icon = s.type === "buy" ? "🔵" : "🔴";
             const label = s.name.replace(/(Buy|Sell)$/, "");
-            return `<label class="flex items-center gap-2"><input type="checkbox" value="${s.id}" ${s.type === "buy" ? "checked" : ""} class="rounded"> ${icon} ${label}</label>`;
+            return `<label class="flex items-center gap-2"><input type="checkbox" value="${escapeHtml(s.id)}" class="rounded"> ${icon} ${escapeHtml(label)}</label>`;
         }).join("");
     }
     else if (type === "task_run") {
@@ -859,6 +877,21 @@ function switchLibrarySubTab(subtab) {
         }
     }
 }
+function renderStrategyNotesBadge(strat) {
+    const openCount = strat.open_todo_count ?? 0;
+    const doneCount = strat.done_todo_count ?? 0;
+    const hasNotes = Boolean(strat.has_notes);
+    if (openCount > 0) {
+        return `<span class="text-xs px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-medium">${openCount} 待优化</span>`;
+    }
+    if (hasNotes && doneCount > 0) {
+        return `<span class="text-xs px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-medium">✓ 已完成 ${doneCount} 项</span>`;
+    }
+    if (hasNotes) {
+        return `<span class="text-xs px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-700 font-medium">已记录</span>`;
+    }
+    return "";
+}
 function renderLibraryStrategies() {
     const list = document.getElementById("library-strategies-list");
     const loading = document.getElementById("library-strategies-loading");
@@ -870,25 +903,276 @@ function renderLibraryStrategies() {
     }
     for (const strat of state.libraryStrategies) {
         const icon = strat.type === "buy" ? "\uD83D\uDD35" : "\uD83D\uDD34";
+        const hasNotes = Boolean(strat.has_notes);
+        const notesBtnClass = hasNotes
+            ? "border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100"
+            : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-900";
+        const notesLabel = hasNotes ? "📝 研发笔记" : "+ 添加笔记";
+        const badgeHtml = renderStrategyNotesBadge(strat);
         const div = document.createElement("div");
         div.className = "border rounded-lg p-4 hover:shadow-md transition-shadow";
         div.innerHTML = `
-            <div class="flex items-start gap-3">
-                <span class="text-lg">${icon}</span>
-                <div class="flex-1 min-w-0">
-                    <div class="flex items-center gap-2">
-                        <h4 class="font-semibold text-gray-900">${strat.name}</h4>
-                        <span class="text-xs px-2 py-0.5 rounded-full font-medium ${strat.type === "buy" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}">${strat.type}</span>
+            <div class="flex items-start justify-between gap-4">
+                <div class="flex items-start gap-3 flex-1 min-w-0">
+                    <span class="text-lg">${icon}</span>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h4 class="font-semibold text-gray-900">${escapeHtml(strat.name)}</h4>
+                            <span class="text-xs px-2 py-0.5 rounded-full font-medium ${strat.type === "buy" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}">${escapeHtml(strat.type)}</span>
+                            <code class="text-xs text-gray-400 bg-gray-50 px-1.5 py-0.5 rounded">${escapeHtml(strat.id)}</code>
+                        </div>
+                        ${strat.description ? `<p class="mt-1.5 text-sm text-gray-600 whitespace-pre-line">${escapeHtml(strat.description)}</p>` : ""}
+                        <div class="mt-2 flex flex-wrap gap-3 text-xs">
+                            <span class="text-gray-500">Lookback: <span class="font-medium text-gray-700">${strat.min_lookback_days} days</span></span>
+                            ${strat.required_indicators.length > 0 ? `<span class="text-gray-500">Indicators: <span class="font-medium text-gray-700">${escapeHtml(strat.required_indicators.join(", "))}</span></span>` : ""}
+                        </div>
                     </div>
-                    ${strat.description ? `<p class="mt-1.5 text-sm text-gray-600 whitespace-pre-line">${strat.description}</p>` : ""}
-                    <div class="mt-2 flex flex-wrap gap-3 text-xs">
-                        <span class="text-gray-500">Lookback: <span class="font-medium text-gray-700">${strat.min_lookback_days} days</span></span>
-                        ${strat.required_indicators.length > 0 ? `<span class="text-gray-500">Indicators: <span class="font-medium text-gray-700">${strat.required_indicators.join(", ")}</span></span>` : ""}
-                    </div>
+                </div>
+                <div class="flex-shrink-0 flex flex-col items-end gap-1.5">
+                    <button type="button" class="strategy-notes-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${notesBtnClass}" data-strategy-id="${escapeHtml(strat.id)}">
+                        <span>${notesLabel}</span>
+                        ${badgeHtml}
+                    </button>
                 </div>
             </div>`;
         list.appendChild(div);
     }
+    list.querySelectorAll(".strategy-notes-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const sid = btn.dataset.strategyId;
+            if (sid)
+                openStrategyNotes(sid);
+        });
+    });
+}
+function updateStrategyNotesStatsUI(content) {
+    const statsEl = document.getElementById("strategy-notes-stats");
+    if (!statsEl)
+        return;
+    const { open, done } = countMarkdownTasks(content);
+    if (open > 0) {
+        statsEl.textContent = `${open} 待优化 · ${done} 已完成`;
+        statsEl.className = "text-xs px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-800";
+    }
+    else if (done > 0) {
+        statsEl.textContent = `✓ ${done} 项已全部完成`;
+        statsEl.className = "text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700";
+    }
+    else if (content.trim()) {
+        statsEl.textContent = "已记录";
+        statsEl.className = "text-xs px-2 py-0.5 rounded-full font-medium bg-blue-100 text-blue-700";
+    }
+    else {
+        statsEl.textContent = "暂无笔记";
+        statsEl.className = "text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 text-gray-600";
+    }
+}
+function updateStrategyNotesDirtyUI() {
+    const dirtyEl = document.getElementById("strategy-notes-dirty");
+    const saveBtn = document.getElementById("btn-save-strategy-notes");
+    if (dirtyEl) {
+        if (state.notesSaving) {
+            dirtyEl.textContent = "正在保存...";
+            dirtyEl.className = "text-blue-600 font-medium";
+        }
+        else if (state.notesDirty) {
+            dirtyEl.textContent = "● 有未保存的修改";
+            dirtyEl.className = "text-amber-600 font-medium";
+        }
+        else {
+            dirtyEl.textContent = "已与文件同步";
+            dirtyEl.className = "text-gray-500";
+        }
+    }
+    if (saveBtn) {
+        saveBtn.disabled = state.notesSaving || !state.notesDirty;
+    }
+}
+function renderStrategyNotesWorkspace() {
+    const emptyEl = document.getElementById("strategy-notes-empty");
+    const workspaceEl = document.getElementById("strategy-notes-workspace");
+    const previewPane = document.getElementById("strategy-notes-preview-pane");
+    const editorPane = document.getElementById("strategy-notes-editor-pane");
+    const toolbarEl = document.getElementById("strategy-notes-toolbar");
+    const previewEl = document.getElementById("strategy-notes-preview");
+    const textarea = document.getElementById("strategy-notes-textarea");
+    if (!workspaceEl || !previewPane || !editorPane || !previewEl || !textarea)
+        return;
+    document.querySelectorAll("[data-notes-mode]").forEach(btn => {
+        const active = btn.dataset.notesMode === state.notesMode;
+        btn.className = active
+            ? "px-3 py-1 text-xs font-medium rounded-md bg-blue-500 text-white"
+            : "px-3 py-1 text-xs font-medium rounded-md text-gray-600 hover:text-gray-900";
+    });
+    const isEmptyPreview = state.notesMode === "preview" && state.notesDraftContent.trim() === "";
+    if (emptyEl)
+        emptyEl.classList.toggle("hidden", !isEmptyPreview);
+    workspaceEl.classList.toggle("hidden", isEmptyPreview);
+    if (toolbarEl) {
+        toolbarEl.classList.toggle("hidden", state.notesMode === "preview");
+    }
+    if (state.notesMode === "preview") {
+        workspaceEl.className = "flex-1 min-h-0 grid grid-cols-1 overflow-hidden";
+        previewPane.classList.remove("hidden");
+        editorPane.classList.add("hidden");
+    }
+    else if (state.notesMode === "split") {
+        workspaceEl.className = "flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-gray-200 overflow-hidden";
+        previewPane.classList.remove("hidden");
+        editorPane.classList.remove("hidden");
+    }
+    else {
+        workspaceEl.className = "flex-1 min-h-0 grid grid-cols-1 overflow-hidden";
+        previewPane.classList.add("hidden");
+        editorPane.classList.remove("hidden");
+    }
+    if (textarea.value !== state.notesDraftContent) {
+        textarea.value = state.notesDraftContent;
+    }
+    previewEl.innerHTML = state.notesDraftContent.trim()
+        ? mdToHtml(state.notesDraftContent)
+        : '<p class="text-sm text-gray-400 italic">暂无内容，请在右侧输入 Markdown 笔记...</p>';
+    updateStrategyNotesStatsUI(state.notesDraftContent);
+    updateStrategyNotesDirtyUI();
+}
+function setStrategyNotesMode(mode) {
+    state.notesMode = mode;
+    renderStrategyNotesWorkspace();
+    if (mode === "edit" || mode === "split") {
+        document.getElementById("strategy-notes-textarea")?.focus();
+    }
+}
+function updateLibraryStrategyNoteSummary(payload) {
+    const item = state.libraryStrategies.find(s => s.id === payload.strategy_id);
+    if (!item)
+        return;
+    item.has_notes = payload.has_notes;
+    item.open_todo_count = payload.open_todo_count;
+    item.done_todo_count = payload.done_todo_count;
+    item.notes_updated_at = payload.updated_at;
+    renderLibraryStrategies();
+}
+function formatNotesUpdatedAt(updatedAt) {
+    if (!updatedAt)
+        return "尚未创建文件";
+    const parsed = new Date(updatedAt);
+    if (Number.isNaN(parsed.getTime()))
+        return `更新于 ${updatedAt}`;
+    return `更新于 ${parsed.toLocaleString("zh-CN", { hour12: false })}`;
+}
+async function openStrategyNotes(strategyId) {
+    const strat = state.libraryStrategies.find(s => s.id === strategyId);
+    try {
+        const data = await api(`/api/library/strategies/${encodeURIComponent(strategyId)}/notes`);
+        state.activeNotesStrategyId = strategyId;
+        state.notesSavedContent = data.content || "";
+        state.notesDraftContent = data.content || "";
+        state.notesDirty = false;
+        state.notesSaving = false;
+        state.notesMode = "preview";
+        const titleEl = document.getElementById("strategy-notes-title");
+        const typeEl = document.getElementById("strategy-notes-type");
+        const idEl = document.getElementById("strategy-notes-id");
+        const pathEl = document.getElementById("strategy-notes-path");
+        const updatedEl = document.getElementById("strategy-notes-updated");
+        if (titleEl)
+            titleEl.textContent = data.strategy_name || strat?.name || strategyId;
+        if (typeEl) {
+            const stratType = strat?.type || (data.strategy_name.includes("Buy") ? "buy" : "sell");
+            typeEl.textContent = stratType;
+            typeEl.className = `text-xs px-2 py-0.5 rounded-full font-medium ${stratType === "buy" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`;
+        }
+        if (idEl)
+            idEl.textContent = strategyId;
+        if (pathEl)
+            pathEl.textContent = data.path;
+        if (updatedEl)
+            updatedEl.textContent = formatNotesUpdatedAt(data.updated_at);
+        renderStrategyNotesWorkspace();
+        openModal("modal-strategy-notes");
+    }
+    catch (e) {
+        toast(`加载研发笔记失败: ${e.message}`);
+    }
+}
+async function persistStrategyNotes(showToast = true) {
+    if (!state.activeNotesStrategyId || state.notesSaving)
+        return false;
+    state.notesSaving = true;
+    updateStrategyNotesDirtyUI();
+    try {
+        const res = await api(`/api/library/strategies/${encodeURIComponent(state.activeNotesStrategyId)}/notes`, {
+            method: "PUT",
+            body: JSON.stringify({ content: state.notesDraftContent }),
+        });
+        state.notesSavedContent = res.content || "";
+        state.notesDraftContent = res.content || "";
+        state.notesDirty = false;
+        const updatedEl = document.getElementById("strategy-notes-updated");
+        if (updatedEl)
+            updatedEl.textContent = formatNotesUpdatedAt(res.updated_at);
+        updateLibraryStrategyNoteSummary(res);
+        renderStrategyNotesWorkspace();
+        if (showToast)
+            toast("研发笔记已保存");
+        return true;
+    }
+    catch (e) {
+        toast(`保存失败: ${e.message}`);
+        return false;
+    }
+    finally {
+        state.notesSaving = false;
+        updateStrategyNotesDirtyUI();
+    }
+}
+function requestCloseStrategyNotes() {
+    const modal = document.getElementById("modal-strategy-notes");
+    if (!modal || modal.classList.contains("hidden"))
+        return;
+    if (state.notesDirty && !confirm("研发笔记有未保存的修改，确认放弃吗？")) {
+        return;
+    }
+    state.activeNotesStrategyId = null;
+    state.notesDirty = false;
+    closeModal("modal-strategy-notes");
+}
+function insertTodoIntoNotes() {
+    const textarea = document.getElementById("strategy-notes-textarea");
+    if (!textarea)
+        return;
+    const base = state.notesDraftContent.replace(/\s+$/, "");
+    const todoLine = "- [ ] ";
+    if (!base) {
+        const title = document.getElementById("strategy-notes-title")?.textContent || "Strategy";
+        state.notesDraftContent = `# ${title} 研发笔记\n\n## 待优化目标\n${todoLine}`;
+    }
+    else if (/^##\s+待优化目标/m.test(base)) {
+        state.notesDraftContent = base.replace(/^(##\s+待优化目标[^\n]*)/m, `$1\n${todoLine}`);
+    }
+    else {
+        state.notesDraftContent = `${base}\n\n## 待优化目标\n${todoLine}`;
+    }
+    state.notesDirty = state.notesDraftContent !== state.notesSavedContent;
+    if (state.notesMode === "preview")
+        state.notesMode = "split";
+    renderStrategyNotesWorkspace();
+    textarea.focus();
+    const pos = state.notesDraftContent.indexOf(todoLine) + todoLine.length;
+    textarea.setSelectionRange(pos, pos);
+}
+function applyNotesTemplate(mode = "split") {
+    const title = document.getElementById("strategy-notes-title")?.textContent || state.activeNotesStrategyId || "Strategy";
+    const template = buildStrategyNotesTemplate(title);
+    if (!state.notesDraftContent.trim()) {
+        state.notesDraftContent = template;
+    }
+    else {
+        state.notesDraftContent = `${state.notesDraftContent.replace(/\s+$/, "")}\n\n${template}`;
+    }
+    state.notesDirty = state.notesDraftContent !== state.notesSavedContent;
+    state.notesMode = mode;
+    renderStrategyNotesWorkspace();
 }
 function renderLibraryIndicators() {
     const tbody = document.getElementById("library-indicators-table");
@@ -971,22 +1255,217 @@ async function saveIndicatorParams() {
         alert(`Failed to save: ${e.message}`);
     }
 }
-function renderWatchlistSidebar() {
-    const list = document.getElementById("watchlist-list");
-    list.innerHTML = "";
-    for (const wl of state.watchlists) {
-        const li = document.createElement("li");
-        const isSelected = state.selectedWatchlist === wl.filename;
-        li.innerHTML = `
+function isIndexWatchlistItem(wl) {
+    return wl?.kind === "index" || Boolean(wl?.readonly);
+}
+function formatWatchlistShortDate(iso) {
+    if (!iso)
+        return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime()))
+        return "";
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    return `${mm}-${dd}`;
+}
+function formatWatchlistDateTime(iso) {
+    if (!iso)
+        return "未记录";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime()))
+        return iso;
+    return d.toLocaleString("zh-CN", { hour12: false });
+}
+function renderSidebarWatchlistButton(wl, isIndex) {
+    const isSelected = state.selectedWatchlist === wl.filename;
+    const btnStateClass = isSelected
+        ? "bg-blue-100 text-blue-700 font-medium"
+        : "hover:bg-gray-100 text-gray-700";
+    if (!isIndex) {
+        return `
             <div class="flex items-center justify-between">
-              <button data-filename="${escapeHtml(wl.filename)}" class="watchlist-item flex-1 text-left px-3 py-2 rounded text-sm transition-colors
-                  ${isSelected ? "bg-blue-100 text-blue-700 font-medium" : "hover:bg-gray-100 text-gray-700"}">
+              <button data-filename="${escapeHtml(wl.filename)}" class="watchlist-item flex-1 min-w-0 text-left px-3 py-2 rounded text-sm transition-colors ${btnStateClass}">
                 <div class="truncate">${escapeHtml(wl.name)}</div>
                 <div class="text-xs text-gray-400">${wl.itemCount} stocks</div>
               </button>
-              <button class="wl-delete-btn text-red-500 hover:text-red-700 px-2 opacity-50 hover:opacity-100" data-filename="${escapeHtml(wl.filename)}">×</button>
+              <button class="wl-delete-btn text-red-500 hover:text-red-700 px-2 opacity-50 hover:opacity-100" data-filename="${escapeHtml(wl.filename)}" title="删除列表">×</button>
             </div>`;
-        list.appendChild(li);
+    }
+    const marketBadge = wl.market === "CN"
+        ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-medium flex-shrink-0">A股</span>'
+        : '<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 font-medium flex-shrink-0">美股</span>';
+    const shortDate = formatWatchlistShortDate(wl.updatedAt);
+    const statusBadge = wl.updateRecommended
+        ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium flex-shrink-0" title="${escapeHtml(wl.updateReason || "建议更新")}">建议更新</span>`
+        : '<span class="text-[10px] px-1.5 py-0.5 rounded bg-green-100 text-green-700 font-medium flex-shrink-0">✓ 最新</span>';
+    return `
+        <div class="flex items-center justify-between">
+          <button data-filename="${escapeHtml(wl.filename)}" class="watchlist-item flex-1 min-w-0 text-left px-3 py-2 rounded text-sm transition-colors ${btnStateClass}">
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="truncate">${escapeHtml(wl.name)}</span>
+              ${marketBadge}
+            </div>
+            <div class="mt-0.5 flex items-center justify-between gap-1 text-xs text-gray-400">
+              <span>${wl.itemCount} stocks${shortDate ? ` · ${shortDate}` : ""}</span>
+              ${statusBadge}
+            </div>
+          </button>
+        </div>`;
+}
+function renderWatchlistSidebar() {
+    const list = document.getElementById("watchlist-list");
+    list.innerHTML = "";
+    const customLists = state.watchlists.filter(w => !isIndexWatchlistItem(w));
+    const indexLists = state.watchlists.filter(w => isIndexWatchlistItem(w));
+    const customHeader = document.createElement("li");
+    customHeader.className = "px-2 pt-1 pb-0.5 text-xs font-semibold text-gray-500 flex items-center justify-between";
+    customHeader.innerHTML = `<span>⭐ 自定义自选 (${customLists.length})</span>`;
+    list.appendChild(customHeader);
+    if (customLists.length === 0) {
+        const emptyCustom = document.createElement("li");
+        emptyCustom.className = "px-3 py-2 text-xs text-gray-400";
+        emptyCustom.textContent = "暂无自定义自选，点击右上角 + New 新建";
+        list.appendChild(emptyCustom);
+    }
+    else {
+        for (const wl of customLists) {
+            const li = document.createElement("li");
+            li.innerHTML = renderSidebarWatchlistButton(wl, false);
+            list.appendChild(li);
+        }
+    }
+    if (indexLists.length > 0) {
+        const staleCount = indexLists.filter(w => w.updateRecommended).length;
+        const indexHeader = document.createElement("li");
+        indexHeader.className = "px-2 pt-3 pb-1 mt-2 border-t border-gray-200 text-xs font-semibold text-gray-500 flex items-center justify-between gap-1";
+        indexHeader.innerHTML = `
+            <div class="flex items-center gap-1.5 min-w-0">
+                <span>📊 指数成分股 (${indexLists.length})</span>
+                ${staleCount > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-medium">${staleCount} 待更新</span>` : ""}
+            </div>
+            <button id="btn-refresh-all-indices" type="button" ${state.refreshingAllIndices ? "disabled" : ""}
+                    class="text-[11px] px-2 py-0.5 rounded border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-50 font-medium whitespace-nowrap">
+                ${state.refreshingAllIndices ? "更新中..." : "🔄 全部更新"}
+            </button>`;
+        list.appendChild(indexHeader);
+        for (const wl of indexLists) {
+            const li = document.createElement("li");
+            li.innerHTML = renderSidebarWatchlistButton(wl, true);
+            list.appendChild(li);
+        }
+    }
+}
+function updateWatchlistDetailChrome() {
+    const data = state.currentWatchlistData;
+    if (!data)
+        return;
+    const isReadonly = isIndexWatchlistItem(data);
+    const badge = document.getElementById("watchlist-kind-badge");
+    if (badge) {
+        badge.classList.remove("hidden");
+        if (isReadonly) {
+            badge.textContent = `🔒 ${data.marketLabel || "官方指数"} · 只读`;
+            badge.className = "text-xs px-2 py-0.5 rounded-full font-medium bg-blue-100 text-blue-700";
+        }
+        else {
+            badge.textContent = "⭐ 自定义自选";
+            badge.className = "text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 text-gray-700";
+        }
+    }
+    const refreshBtn = document.getElementById("btn-refresh-watchlist");
+    if (refreshBtn) {
+        refreshBtn.classList.toggle("hidden", !isReadonly);
+        const busy = state.refreshingAllIndices || state.refreshingWatchlist === data.filename;
+        refreshBtn.disabled = busy;
+        refreshBtn.textContent = busy ? "更新中..." : "🔄 更新成分股";
+    }
+    document.getElementById("btn-add-stock")?.classList.toggle("hidden", isReadonly);
+    document.getElementById("btn-batch-import")?.classList.toggle("hidden", isReadonly);
+    if (isReadonly) {
+        document.getElementById("btn-save-watchlist")?.classList.add("hidden");
+    }
+    else {
+        document.getElementById("btn-save-watchlist")?.classList.toggle("hidden", !state.watchlistDirty);
+    }
+    document.getElementById("stock-table-actions-col")?.classList.toggle("hidden", isReadonly);
+    const banner = document.getElementById("watchlist-index-banner");
+    if (banner) {
+        if (!isReadonly) {
+            banner.classList.add("hidden");
+            banner.innerHTML = "";
+        }
+        else {
+            banner.classList.remove("hidden");
+            const isStale = Boolean(data.updateRecommended);
+            banner.className = isStale
+                ? "mb-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
+                : "mb-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-700";
+            const updatedText = formatWatchlistDateTime(data.updatedAt);
+            const scheduleText = data.scheduleLabel ? `调样周期：${escapeHtml(data.scheduleLabel)}` : "";
+            const nextText = data.nextRebalanceDate ? `下次定期调样：${escapeHtml(data.nextRebalanceDate)}` : "";
+            const statusLine = isStale
+                ? `<span class="font-medium text-amber-800">⚠️ ${escapeHtml(data.updateReason || "建议更新成分股")}</span>`
+                : `<span class="font-medium text-emerald-700">✓ 当前成分股已是最新</span>`;
+            banner.innerHTML = `
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <span>上次更新：<strong class="font-medium">${escapeHtml(updatedText)}</strong></span>
+                        ${scheduleText ? `<span>${scheduleText}</span>` : ""}
+                        ${nextText ? `<span>${nextText}</span>` : ""}
+                    </div>
+                    <div>${statusLine}</div>
+                </div>`;
+        }
+    }
+}
+async function refreshSingleIndexWatchlist(filename) {
+    if (state.refreshingWatchlist || state.refreshingAllIndices)
+        return;
+    state.refreshingWatchlist = filename;
+    updateWatchlistDetailChrome();
+    try {
+        const res = await api(`/api/watchlists/${encodeURIComponent(filename)}/refresh`, { method: "POST" });
+        await loadWatchlists();
+        if (state.selectedWatchlist === filename) {
+            await selectWatchlist(filename);
+        }
+        toast(`${res.name} 已更新：共 ${res.itemCount} 只（+${res.addedCount} / -${res.removedCount}）`);
+    }
+    catch (e) {
+        alert(`更新失败: ${e.message}`);
+    }
+    finally {
+        state.refreshingWatchlist = null;
+        updateWatchlistDetailChrome();
+    }
+}
+async function refreshAllIndexWatchlists() {
+    if (state.refreshingAllIndices || state.refreshingWatchlist)
+        return;
+    state.refreshingAllIndices = true;
+    renderWatchlistSidebar();
+    updateWatchlistDetailChrome();
+    try {
+        const res = await api("/api/watchlists/refresh-indices", { method: "POST" });
+        await loadWatchlists();
+        if (state.selectedWatchlist) {
+            await selectWatchlist(state.selectedWatchlist);
+        }
+        if (res.failed > 0) {
+            const failedNames = res.results.filter(r => !r.ok).map(r => r.name).join(", ");
+            toast(`指数更新完成：${res.succeeded}/${res.total} 成功，失败：${failedNames}`);
+        }
+        else {
+            toast(`全部 ${res.succeeded} 个指数成分股已更新到最新`);
+        }
+    }
+    catch (e) {
+        alert(`批量更新失败: ${e.message}`);
+    }
+    finally {
+        state.refreshingAllIndices = false;
+        renderWatchlistSidebar();
+        updateWatchlistDetailChrome();
     }
 }
 async function selectWatchlist(filename) {
@@ -1005,15 +1484,17 @@ async function selectWatchlist(filename) {
     document.getElementById("watchlist-empty").classList.add("hidden");
     document.getElementById("watchlist-content").classList.remove("hidden");
     document.getElementById("watchlist-title").textContent = `${state.currentWatchlistData.name} (${state.currentWatchlistData.items.length} stocks)`;
+    updateWatchlistDetailChrome();
 }
 function renderStockTable() {
     if (!state.currentWatchlistData)
         return;
+    const isReadonly = isIndexWatchlistItem(state.currentWatchlistData);
     const tbody = document.getElementById("stock-table");
     tbody.innerHTML = "";
     const items = state.currentWatchlistData.items;
     if (items.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" class="px-4 py-4 text-center text-gray-500">No stocks</td></tr>';
+        tbody.innerHTML = `<tr><td colspan="${isReadonly ? 3 : 4}" class="px-4 py-4 text-center text-gray-500">No stocks</td></tr>`;
         return;
     }
     for (let i = 0; i < items.length; i++) {
@@ -1021,33 +1502,43 @@ function renderStockTable() {
         const tr = document.createElement("tr");
         tr.className = "hover:bg-gray-50";
         const tags = (item.tags || []).map(t => `<span class="bg-gray-100 px-1.5 py-0.5 rounded text-xs">${escapeHtml(t)}</span>`).join(" ");
-        tr.innerHTML = `
-            <td class="px-4 py-2 text-sm text-gray-900">${item.code}</td>
-            <td class="px-4 py-2 text-sm text-gray-600"><span class="editable-name cursor-pointer hover:bg-gray-100 px-1 rounded" data-idx="${i}" title="Click to edit">${escapeHtml(item.name || "-")}</span></td>
-            <td class="px-4 py-2 text-sm text-gray-600"><div class="editable-tags cursor-pointer hover:bg-gray-100 px-1 rounded min-h-[20px]" data-idx="${i}" title="Click to edit tags">${tags || "-"}</div></td>
-            <td class="px-4 py-2 text-sm"><button data-idx="${i}" class="text-red-600 hover:text-red-800 delete-stock-btn">Delete</button></td>`;
+        if (isReadonly) {
+            tr.innerHTML = `
+                <td class="px-4 py-2 text-sm text-gray-900">${escapeHtml(item.code)}</td>
+                <td class="px-4 py-2 text-sm text-gray-600">${escapeHtml(item.name || "-")}</td>
+                <td class="px-4 py-2 text-sm text-gray-600">${tags || "-"}</td>`;
+        }
+        else {
+            tr.innerHTML = `
+                <td class="px-4 py-2 text-sm text-gray-900">${escapeHtml(item.code)}</td>
+                <td class="px-4 py-2 text-sm text-gray-600"><span class="editable-name cursor-pointer hover:bg-gray-100 px-1 rounded" data-idx="${i}" title="Click to edit">${escapeHtml(item.name || "-")}</span></td>
+                <td class="px-4 py-2 text-sm text-gray-600"><div class="editable-tags cursor-pointer hover:bg-gray-100 px-1 rounded min-h-[20px]" data-idx="${i}" title="Click to edit tags">${tags || "-"}</div></td>
+                <td class="px-4 py-2 text-sm"><button data-idx="${i}" class="text-red-600 hover:text-red-800 delete-stock-btn">Delete</button></td>`;
+        }
         tbody.appendChild(tr);
     }
-    tbody.querySelectorAll(".delete-stock-btn").forEach(btn => {
-        btn.addEventListener("click", (e) => {
-            const idx = parseInt(e.target.dataset.idx || "0");
-            state.currentWatchlistData.items.splice(idx, 1);
-            markWatchlistDirty();
-            renderStockTable();
+    if (!isReadonly) {
+        tbody.querySelectorAll(".delete-stock-btn").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                const idx = parseInt(e.target.dataset.idx || "0");
+                state.currentWatchlistData.items.splice(idx, 1);
+                markWatchlistDirty();
+                renderStockTable();
+            });
         });
-    });
-    tbody.querySelectorAll(".editable-name").forEach(span => {
-        span.addEventListener("click", (e) => {
-            const idx = parseInt(e.currentTarget.dataset.idx || "0");
-            startEditName(idx);
+        tbody.querySelectorAll(".editable-name").forEach(span => {
+            span.addEventListener("click", (e) => {
+                const idx = parseInt(e.currentTarget.dataset.idx || "0");
+                startEditName(idx);
+            });
         });
-    });
-    tbody.querySelectorAll(".editable-tags").forEach(div => {
-        div.addEventListener("click", (e) => {
-            const idx = parseInt(e.currentTarget.dataset.idx || "0");
-            startEditTags(idx);
+        tbody.querySelectorAll(".editable-tags").forEach(div => {
+            div.addEventListener("click", (e) => {
+                const idx = parseInt(e.currentTarget.dataset.idx || "0");
+                startEditTags(idx);
+            });
         });
-    });
+    }
 }
 function startEditName(idx) {
     if (!state.currentWatchlistData)
@@ -1679,10 +2170,20 @@ function setupEventListeners() {
         if (!sr.contains(e.target) && e.target !== si)
             sr.classList.add("hidden");
     });
+    document.getElementById("btn-refresh-watchlist")?.addEventListener("click", () => {
+        if (state.selectedWatchlist) {
+            refreshSingleIndexWatchlist(state.selectedWatchlist);
+        }
+    });
     const watchlistList = document.getElementById("watchlist-list");
     if (watchlistList) {
         watchlistList.addEventListener("click", async (e) => {
             const target = e.target;
+            if (target.closest("#btn-refresh-all-indices")) {
+                e.stopPropagation();
+                await refreshAllIndexWatchlists();
+                return;
+            }
             const delBtn = target.closest(".wl-delete-btn");
             if (delBtn) {
                 e.stopPropagation();
@@ -1757,6 +2258,64 @@ function setupEventListeners() {
     });
     document.getElementById("btn-save-params").addEventListener("click", saveIndicatorParams);
     document.getElementById("btn-cancel-params").addEventListener("click", () => closeModal("modal-indicator-params"));
+    document.querySelectorAll("[data-notes-mode]").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const mode = btn.dataset.notesMode;
+            if (mode)
+                setStrategyNotesMode(mode);
+        });
+    });
+    document.getElementById("btn-close-strategy-notes")?.addEventListener("click", requestCloseStrategyNotes);
+    document.getElementById("btn-cancel-strategy-notes")?.addEventListener("click", requestCloseStrategyNotes);
+    document.getElementById("strategy-notes-backdrop")?.addEventListener("click", requestCloseStrategyNotes);
+    document.getElementById("btn-save-strategy-notes")?.addEventListener("click", () => { persistStrategyNotes(true); });
+    document.getElementById("btn-notes-add-todo")?.addEventListener("click", insertTodoIntoNotes);
+    document.getElementById("btn-notes-insert-template")?.addEventListener("click", () => applyNotesTemplate(state.notesMode === "edit" ? "edit" : "split"));
+    document.getElementById("btn-notes-empty-template")?.addEventListener("click", () => applyNotesTemplate("split"));
+    document.getElementById("btn-notes-empty-edit")?.addEventListener("click", () => setStrategyNotesMode("edit"));
+    document.getElementById("strategy-notes-textarea")?.addEventListener("input", (e) => {
+        const val = e.target.value;
+        state.notesDraftContent = val;
+        state.notesDirty = val !== state.notesSavedContent;
+        const previewEl = document.getElementById("strategy-notes-preview");
+        if (previewEl) {
+            previewEl.innerHTML = val.trim()
+                ? mdToHtml(val)
+                : '<p class="text-sm text-gray-400 italic">暂无内容，请在右侧输入 Markdown 笔记...</p>';
+        }
+        updateStrategyNotesStatsUI(val);
+        updateStrategyNotesDirtyUI();
+    });
+    document.getElementById("strategy-notes-preview")?.addEventListener("change", async (e) => {
+        const target = e.target;
+        if (!target || !target.classList.contains("md-task-checkbox"))
+            return;
+        const idx = Number(target.dataset.taskIndex);
+        if (Number.isNaN(idx))
+            return;
+        const hadManualEdits = state.notesDirty;
+        state.notesDraftContent = toggleMarkdownTask(state.notesDraftContent, idx);
+        state.notesDirty = state.notesDraftContent !== state.notesSavedContent;
+        renderStrategyNotesWorkspace();
+        if (!hadManualEdits) {
+            await persistStrategyNotes(false);
+            toast("已更新优化项状态");
+        }
+    });
+    document.addEventListener("keydown", (e) => {
+        const modal = document.getElementById("modal-strategy-notes");
+        if (!modal || modal.classList.contains("hidden"))
+            return;
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+            e.preventDefault();
+            if (state.notesDirty)
+                persistStrategyNotes(true);
+        }
+        else if (e.key === "Escape") {
+            e.preventDefault();
+            requestCloseStrategyNotes();
+        }
+    });
     const runsTab = document.getElementById("tab-runs");
     if (runsTab)
         runsTab.addEventListener("click", () => switchTab("runs"));
@@ -1798,6 +2357,12 @@ function setupEventListeners() {
         if (e.target instanceof HTMLInputElement) {
             updateCliPreview();
         }
+    });
+    document.getElementById("btn-clear-run-strategies")?.addEventListener("click", () => {
+        document.querySelectorAll("#run-strategy-checkboxes input").forEach(input => {
+            input.checked = false;
+        });
+        updateCliPreview();
     });
     document.querySelectorAll('[data-runtab]').forEach(button => {
         button.addEventListener("click", () => showRunTab(button.dataset.runtab));

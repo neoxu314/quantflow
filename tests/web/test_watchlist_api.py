@@ -192,3 +192,73 @@ def test_save_watchlist_preserves_all_items_after_edit(client):
     aapl = next(i for i in data["items"] if i["code"] == "AAPL.US")
     assert aapl["name"] == "Apple"
     assert "AI" not in aapl["tags"]
+    assert data["kind"] == "custom"
+    assert data["readonly"] is False
+
+
+def test_index_watchlist_readonly_metadata_and_refresh_endpoints(client, tmp_path):
+    """Built-in index watchlists expose index metadata, block edits, and allow refresh."""
+    wl_dir = tmp_path / "watchlists"
+    (wl_dir / "hushen_300.yaml").write_text(
+        yaml.dump(
+            {
+                "name": "沪深300_Components",
+                "description": "HS 300",
+                "updated_at": "2025-01-01T00:00:00Z",
+                "items": [{"code": "600519.SH", "name": "贵州茅台", "tags": ["沪深300"]}],
+            },
+            sort_keys=False,
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+
+    listing = client.get("/api/watchlists").json()
+    hs300 = next(w for w in listing if w["filename"] == "hushen_300.yaml")
+    assert hs300["kind"] == "index"
+    assert hs300["readonly"] is True
+    assert hs300["market"] == "CN"
+    assert hs300["updateRecommended"] is True
+
+    # Manual PUT/DELETE on built-in index watchlist must be rejected with 403
+    put_resp = client.put(
+        "/api/watchlists/hushen_300.yaml",
+        json={"name": "hack", "items": []},
+    )
+    assert put_resp.status_code == 403
+
+    del_resp = client.delete("/api/watchlists/hushen_300.yaml")
+    assert del_resp.status_code == 403
+
+    # Refreshing a custom watchlist returns 400
+    assert client.post("/api/watchlists/custom.yaml/refresh").status_code == 400
+
+    # Single-index refresh succeeds and forwards summary
+    with patch(
+        "quantflow.web.api.watchlists.refresh_index_watchlist",
+        return_value={
+            "ok": True,
+            "filename": "hushen_300.yaml",
+            "name": "沪深300_Components",
+            "itemCount": 300,
+            "previousCount": 1,
+            "addedCount": 299,
+            "removedCount": 0,
+            "updatedAt": "2026-12-10T09:00:00Z",
+            "error": None,
+        },
+    ) as mock_single:
+        r_single = client.post("/api/watchlists/hushen_300.yaml/refresh")
+        assert r_single.status_code == 200
+        assert r_single.json()["itemCount"] == 300
+        mock_single.assert_called_once_with("hushen_300.yaml", wl_dir)
+
+    # Global refresh endpoint succeeds
+    with patch(
+        "quantflow.web.api.watchlists.refresh_all_index_watchlists",
+        return_value={"success": True, "total": 7, "succeeded": 7, "failed": 0, "results": []},
+    ) as mock_all:
+        r_all = client.post("/api/watchlists/refresh-indices")
+        assert r_all.status_code == 200
+        assert r_all.json()["succeeded"] == 7
+        mock_all.assert_called_once_with(wl_dir)

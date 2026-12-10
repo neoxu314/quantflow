@@ -4,12 +4,16 @@ This script automatically pulls S&P 500, Nasdaq 100, and DJIA constituents
 and converts them into the project's watchlist format (`watchlists/*.yaml`).
 """
 
-import pandas as pd
+from datetime import datetime, timezone
 import logging
-import yaml
 import os
+from pathlib import Path
 import re
+from typing import Optional
 import urllib.request
+
+import pandas as pd
+import yaml
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
@@ -22,13 +26,13 @@ INDICES = {
         "filename": "sp_500.yaml"
     },
     "Nasdaq 100": {
-        "url": "https://en.wikipedia.org/wiki/Nasdaq-100",
+        "url": "https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies",
         "ticker_cols": ["Ticker", "Symbol"],
         "name_cols": ["Company", "Name", "Security"],
         "filename": "nasdaq_100.yaml"
     },
     "DJIA": {
-        "url": "https://en.wikipedia.org/wiki/Dow_Jones_Industrial_Average",
+        "url": "https://en.wikipedia.org/wiki/List_of_Dow_Jones_Industrial_Average_companies",
         "ticker_cols": ["Symbol", "Ticker"],
         "name_cols": ["Company", "Name", "Security"],
         "filename": "djia.yaml"
@@ -59,66 +63,80 @@ def clean_name(name: str) -> str:
     return name.strip()
 
 
-def fetch_and_save(name: str, url: str, ticker_cols, name_cols, filename: str):
+def fetch_and_save(
+    name: str,
+    url: str,
+    ticker_cols,
+    name_cols,
+    filename: str,
+    output_dir: Optional[Path] = None,
+) -> bool:
     logging.info(f"Fetching {name}...")
     try:
         tables = pd.read_html(url)
         df = None
-        
+
         for table in tables:
             ticker_col = None
             name_col = None
-            
+
             for c in ticker_cols:
                 matches = [x for x in table.columns if c.lower() == str(x).lower()]
                 if matches:
                     ticker_col = matches[0]
                     break
-            
+
             for c in name_cols:
                 matches = [x for x in table.columns if c.lower() == str(x).lower()]
                 if matches:
                     name_col = matches[0]
                     break
-            
+
             if ticker_col and name_col:
                 df = table[[ticker_col, name_col]].copy()
                 break
-        
+
         if df is None:
             raise ValueError(f"Could not find valid table in tables from {url}")
-            
+
         df.columns = ['ticker', 'name']
         df['ticker'] = df['ticker'].apply(clean_ticker)
         df['name'] = df['name'].apply(clean_name)
-        
+
         df = df[df['ticker'] != ""].drop_duplicates(subset=['ticker'])
-        
-        # Navigate from src/quantflow/data up to project root: data -> quantflow -> src -> project_root
-        project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-        filepath = os.path.join(project_root, "watchlists", filename)
-        os.makedirs(os.path.dirname(filepath), exist_ok=True)
-        
+        if df.empty:
+            raise ValueError(f"No valid tickers parsed for {name}")
+
+        if output_dir is None:
+            project_root = Path(__file__).resolve().parents[3]
+            filepath = project_root / "watchlists" / filename
+        else:
+            filepath = Path(output_dir) / filename
+        filepath.parent.mkdir(parents=True, exist_ok=True)
+
         watchlist = {
             "name": f"{name}_Components",
             "description": f"Auto-generated {name} components from Wikipedia",
+            "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "items": []
         }
-        
+
         for _, row in df.iterrows():
             watchlist["items"].append({
                 "code": row['ticker'],
                 "name": row['name'],
                 "tags": [name]
             })
-            
-        with open(filepath, 'w') as f:
-            yaml.dump(watchlist, f, sort_keys=False, allow_unicode=True)
-            
+
+        with open(filepath, "w", encoding="utf-8") as f:
+            yaml.dump(watchlist, f, sort_keys=False, allow_unicode=True, default_flow_style=False)
+
         logging.info(f"Successfully fetched {len(df)} tickers. Saved to {filepath}")
-        
+        return True
+
     except Exception as e:
         logging.error(f"Failed to fetch {name}: {e}")
+        return False
 
 
 if __name__ == "__main__":
