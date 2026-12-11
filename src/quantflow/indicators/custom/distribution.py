@@ -24,7 +24,9 @@ class DistributionIndicator(IndicatorBase):
 
     def __init__(
         self,
-        cooldown_days: int = 20,
+        cooldown_days: int = 30,
+        cooldown_reclaim_enabled: bool = True,
+        cooldown_reclaim_vol_ratio: float = 1.2,
         ma_short: int = 20,
         ma_long: int = 60,
         rally_window: int = 20,
@@ -53,6 +55,10 @@ class DistributionIndicator(IndicatorBase):
         s3_down_days: int = 3,
         s3_vol_ratio: float = 1.3,
         s3_peak_lookback: int = 10,
+        s3_sustained_vol_ma60_ratio: float = 1.3,
+        s3_sustained_vol_ma20_floor: float = 0.80,
+        s3_sustained_min_drop_pct: float = 0.06,
+        s3_sustained_bull_vol_ratio: float = 0.95,
         s4_min_gap: int = 5,
         s4_max_gap: int = 30,
         s4_peak_tol: float = 0.04,
@@ -70,6 +76,8 @@ class DistributionIndicator(IndicatorBase):
         enable_s5: bool = True,
     ):
         self.cooldown_days = cooldown_days
+        self.cooldown_reclaim_enabled = cooldown_reclaim_enabled
+        self.cooldown_reclaim_vol_ratio = cooldown_reclaim_vol_ratio
         self.ma_short = ma_short
         self.ma_long = ma_long
         self.rally_window = rally_window
@@ -98,6 +106,10 @@ class DistributionIndicator(IndicatorBase):
         self.s3_down_days = s3_down_days
         self.s3_vol_ratio = s3_vol_ratio
         self.s3_peak_lookback = s3_peak_lookback
+        self.s3_sustained_vol_ma60_ratio = s3_sustained_vol_ma60_ratio
+        self.s3_sustained_vol_ma20_floor = s3_sustained_vol_ma20_floor
+        self.s3_sustained_min_drop_pct = s3_sustained_min_drop_pct
+        self.s3_sustained_bull_vol_ratio = s3_sustained_bull_vol_ratio
         self.s4_min_gap = s4_min_gap
         self.s4_max_gap = s4_max_gap
         self.s4_peak_tol = s4_peak_tol
@@ -173,6 +185,7 @@ class DistributionIndicator(IndicatorBase):
             "big_bear_atr_mult",
             "big_bear_abs_pct",
             "upper_shadow_drop_pct",
+            "cooldown_reclaim_vol_ratio",
             "heavy_vol_ratio",
             "heavy_vol_ma5_ratio",
             "heavy_vol_ma60_ratio",
@@ -180,6 +193,10 @@ class DistributionIndicator(IndicatorBase):
             "extreme_vol_ratio",
             "accel_min_pct",
             "s3_vol_ratio",
+            "s3_sustained_vol_ma60_ratio",
+            "s3_sustained_vol_ma20_floor",
+            "s3_sustained_min_drop_pct",
+            "s3_sustained_bull_vol_ratio",
             "s5_min_amplitude",
             "s5_body_ratio",
             "s5_vol_ratio",
@@ -191,7 +208,14 @@ class DistributionIndicator(IndicatorBase):
         for name in ("s2_lower_tol", "min_pullback_pct", "s4_peak_tol"):
             self._check_float(name, getattr(self, name), positive=True, upper_lt_one=True)
 
-        for name in ("enable_s1", "enable_s2", "enable_s3", "enable_s4", "enable_s5"):
+        for name in (
+            "cooldown_reclaim_enabled",
+            "enable_s1",
+            "enable_s2",
+            "enable_s3",
+            "enable_s4",
+            "enable_s5",
+        ):
             val = getattr(self, name)
             if not isinstance(val, bool):
                 raise ValueError(f"{name} must be a bool, got {val!r}")
@@ -223,6 +247,8 @@ class DistributionIndicator(IndicatorBase):
     def params(self) -> Dict[str, Any]:
         return {
             "cooldown_days": self.cooldown_days,
+            "cooldown_reclaim_enabled": self.cooldown_reclaim_enabled,
+            "cooldown_reclaim_vol_ratio": float(self.cooldown_reclaim_vol_ratio),
             "ma_short": self.ma_short,
             "ma_long": self.ma_long,
             "rally_window": self.rally_window,
@@ -251,6 +277,10 @@ class DistributionIndicator(IndicatorBase):
             "s3_down_days": self.s3_down_days,
             "s3_vol_ratio": float(self.s3_vol_ratio),
             "s3_peak_lookback": self.s3_peak_lookback,
+            "s3_sustained_vol_ma60_ratio": float(self.s3_sustained_vol_ma60_ratio),
+            "s3_sustained_vol_ma20_floor": float(self.s3_sustained_vol_ma20_floor),
+            "s3_sustained_min_drop_pct": float(self.s3_sustained_min_drop_pct),
+            "s3_sustained_bull_vol_ratio": float(self.s3_sustained_bull_vol_ratio),
             "s4_min_gap": self.s4_min_gap,
             "s4_max_gap": self.s4_max_gap,
             "s4_peak_tol": float(self.s4_peak_tol),
@@ -340,8 +370,11 @@ class DistributionIndicator(IndicatorBase):
         self,
         close: pd.Series,
         volume: pd.Series,
+        pos_vol: pd.Series,
         prev_vol_ma: pd.Series,
+        prev_vol_ma60: pd.Series,
         is_bear: pd.Series,
+        is_bull: pd.Series,
         is_new_high: pd.Series,
         is_uptrend_peak: pd.Series,
     ) -> pd.Series:
@@ -386,7 +419,39 @@ class DistributionIndicator(IndicatorBase):
         )
         ext_s3 = ext_down & ext_bear & ext_vol & peak_ext
 
-        return (strict_s3 | ext_s3).fillna(False).astype(bool)
+        # Branch 3: sustained high-volume step-down (without requiring strict daily escalation)
+        bear_all = bear_int.rolling(window=d, min_periods=d).sum().eq(d)
+        win_vol_mean = pos_vol.rolling(window=d, min_periods=d).mean()
+        prev_d_close = close.shift(d)
+        win_drop = 1.0 - close / prev_d_close.where(prev_d_close > 0)
+        sustained_span = max(1, self.s3_peak_lookback - d + 2)
+        peak_sustained = (
+            peak_flag.shift(d - 1, fill_value=0)
+            .rolling(window=sustained_span, min_periods=1)
+            .max()
+            > 0
+        )
+        bull_vol_sum = pos_vol.where(is_bull, 0.0).shift(1).rolling(window=10, min_periods=1).sum()
+        bull_cnt = is_bull.astype(int).shift(1).rolling(window=10, min_periods=1).sum()
+        prev_bull_vol = bull_vol_sum / bull_cnt.where(bull_cnt > 0)
+        sustained_s3 = (
+            down_streak
+            & bear_all
+            & peak_sustained
+            & win_drop.notna()
+            & (win_drop >= self.s3_sustained_min_drop_pct)
+            & prev_vol_ma60.notna()
+            & (prev_vol_ma60 > 0)
+            & (win_vol_mean >= self.s3_sustained_vol_ma60_ratio * prev_vol_ma60)
+            & prev_vol_ma.notna()
+            & (prev_vol_ma > 0)
+            & (win_vol_mean >= self.s3_sustained_vol_ma20_floor * prev_vol_ma)
+            & prev_bull_vol.notna()
+            & (prev_bull_vol > 0)
+            & (win_vol_mean >= self.s3_sustained_bull_vol_ratio * prev_bull_vol)
+        )
+
+        return (strict_s3 | ext_s3 | sustained_s3).fillna(False).astype(bool)
 
     def _detect_s4(
         self,
@@ -413,7 +478,7 @@ class DistributionIndicator(IndicatorBase):
             left_idx = start + int(np.nanargmax(win_highs))
             if not uptrend_arr[left_idx]:
                 continue
-            if not np.any(heavy_arr[left_idx : min(left_idx + 2, t - 1)]):
+            if not np.any(heavy_arr[left_idx : min(left_idx + 3, t - 1)]):
                 continue
             left_high = high_arr[left_idx]
             if not np.isfinite(left_high) or left_high <= 0:
@@ -489,6 +554,82 @@ class DistributionIndicator(IndicatorBase):
         return (
             recent_uptrend & amp_ok & enough_bars & valid_means & (body_vol_dom | strong_body_dom)
         ).fillna(False).astype(bool)
+
+    def _compute_cooldown(
+        self,
+        is_dist: pd.Series,
+        high: pd.Series,
+        close: pd.Series,
+        pos_vol: pd.Series,
+        prev_vol_ma20: pd.Series,
+        ohlcv_valid: pd.Series,
+        is_bull: pd.Series,
+    ) -> pd.Series:
+        """Compute causal cooldown state with peak-anchored high-volume reclaim exit."""
+        n = len(is_dist)
+        wave_peak_raw = (
+            high.where(ohlcv_valid)
+            .rolling(window=self.peak_window, min_periods=1)
+            .max()
+            .to_numpy(dtype=float)
+        )
+        high_arr = high.to_numpy(dtype=float)
+        close_arr = close.to_numpy(dtype=float)
+        vol_arr = pos_vol.to_numpy(dtype=float)
+        prev_ma20_arr = prev_vol_ma20.to_numpy(dtype=float)
+        is_dist_arr = is_dist.to_numpy(dtype=bool)
+        valid_arr = ohlcv_valid.to_numpy(dtype=bool)
+        bull_arr = is_bull.to_numpy(dtype=bool)
+
+        in_cooldown = np.zeros(n, dtype=bool)
+        remaining = 0
+        anchor_high = np.nan
+
+        for t in range(n):
+            if is_dist_arr[t]:
+                cur_peak = wave_peak_raw[t]
+                if not np.isfinite(cur_peak) and np.isfinite(high_arr[t]):
+                    cur_peak = high_arr[t]
+                if remaining > 0 and np.isfinite(anchor_high) and np.isfinite(cur_peak):
+                    anchor_high = max(anchor_high, cur_peak)
+                elif np.isfinite(cur_peak):
+                    anchor_high = cur_peak
+                remaining = self.cooldown_days
+                in_cooldown[t] = True
+                remaining -= 1
+                if remaining <= 0:
+                    remaining = 0
+                    anchor_high = np.nan
+            elif remaining > 0:
+                reclaimed = False
+                if (
+                    self.cooldown_reclaim_enabled
+                    and valid_arr[t]
+                    and np.isfinite(anchor_high)
+                    and np.isfinite(close_arr[t])
+                    and close_arr[t] > anchor_high
+                    and bull_arr[t]
+                    and np.isfinite(vol_arr[t])
+                    and np.isfinite(prev_ma20_arr[t])
+                    and prev_ma20_arr[t] > 0.0
+                    and vol_arr[t] >= self.cooldown_reclaim_vol_ratio * prev_ma20_arr[t]
+                ):
+                    reclaimed = True
+
+                if reclaimed:
+                    in_cooldown[t] = False
+                    remaining = 0
+                    anchor_high = np.nan
+                else:
+                    in_cooldown[t] = True
+                    remaining -= 1
+                    if remaining <= 0:
+                        remaining = 0
+                        anchor_high = np.nan
+            else:
+                anchor_high = np.nan
+
+        return pd.Series(in_cooldown, index=is_dist.index, dtype=bool)
 
     def calculate(self, df: pd.DataFrame) -> pd.DataFrame:
         self._validate_params()
@@ -584,6 +725,7 @@ class DistributionIndicator(IndicatorBase):
 
         bear_body = (open_ - close).clip(lower=0.0)
         bear_body_pct = (bear_body / open_.where(open_ > 0)).fillna(0.0)
+        close_drop_pct = ((prev_close - close) / prev_close.where(prev_close > 0)).fillna(0.0)
         upper_drop_pct = ((high - close) / high.where(high > 0)).fillna(0.0)
         atr_bear_ok = (
             (bear_body_pct >= self.big_bear_min_pct)
@@ -592,12 +734,15 @@ class DistributionIndicator(IndicatorBase):
             & (bear_body >= self.big_bear_atr_mult * prev_atr)
         )
         abs_bear_ok = bear_body_pct >= self.big_bear_abs_pct
+        gap_bear_ok = (bear_body_pct >= self.big_bear_min_pct) & (
+            close_drop_pct >= self.big_bear_abs_pct
+        )
         shadow_bear_ok = (bear_body_pct >= self.big_bear_min_pct) & (
             upper_drop_pct >= self.upper_shadow_drop_pct
         )
-        is_big_bear = (is_bear & (atr_bear_ok | abs_bear_ok | shadow_bear_ok)).fillna(
-            False
-        )
+        is_big_bear = (
+            is_bear & (atr_bear_ok | abs_bear_ok | gap_bear_ok | shadow_bear_ok)
+        ).fillna(False)
 
         vol_ma20_ok = prev_vol_ma.notna() & (prev_vol_ma > 0)
         vol_ma5_ok = prev_vol_ma5.notna() & (prev_vol_ma5 > 0)
@@ -654,7 +799,15 @@ class DistributionIndicator(IndicatorBase):
         )
         s3 = (
             self._detect_s3(
-                close, volume, prev_vol_ma, is_bear, is_new_high, is_uptrend_peak
+                close,
+                volume,
+                pos_vol,
+                prev_vol_ma,
+                prev_vol_ma60,
+                is_bear,
+                is_bull,
+                is_new_high,
+                is_uptrend_peak,
             )
             if self.enable_s3
             else false_series
@@ -681,11 +834,14 @@ class DistributionIndicator(IndicatorBase):
         )
 
         is_dist = (s1 | s2 | s3 | s4 | s5).astype(bool)
-        in_cooldown = (
-            is_dist.astype(int)
-            .rolling(window=self.cooldown_days, min_periods=1)
-            .max()
-            .astype(bool)
+        in_cooldown = self._compute_cooldown(
+            is_dist,
+            high,
+            close,
+            pos_vol,
+            prev_vol_ma,
+            ohlcv_valid,
+            is_bull,
         )
 
         df["dist_s1"] = s1

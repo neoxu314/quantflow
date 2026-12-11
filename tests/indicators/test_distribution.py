@@ -60,7 +60,7 @@ class TestDistributionIndicator:
     def test_metadata_and_lookback(self):
         ind = DistributionIndicator()
         assert ind.name == "Distribution"
-        assert ind.lookback_bars == 80
+        assert ind.lookback_bars == 90
         assert ind.get_required_fields() == ["open", "high", "low", "close", "volume"]
         assert ind.get_output_fields() == [
             "dist_s1",
@@ -71,7 +71,13 @@ class TestDistributionIndicator:
             "is_distribution_signal",
             "in_distribution_cooldown",
         ]
-        assert ind.params["cooldown_days"] == 20
+        assert ind.params["cooldown_days"] == 30
+        assert ind.params["cooldown_reclaim_enabled"] is True
+        assert ind.params["cooldown_reclaim_vol_ratio"] == 1.2
+        assert ind.params["s3_sustained_vol_ma60_ratio"] == 1.3
+        assert ind.params["s3_sustained_vol_ma20_floor"] == 0.8
+        assert ind.params["s3_sustained_min_drop_pct"] == 0.06
+        assert ind.params["s3_sustained_bull_vol_ratio"] == 0.95
         assert ind.params["enable_s1"] is True
 
     @pytest.mark.parametrize(
@@ -79,9 +85,16 @@ class TestDistributionIndicator:
         [
             {"cooldown_days": 0},
             {"cooldown_days": True},
+            {"cooldown_reclaim_enabled": 1},
+            {"cooldown_reclaim_vol_ratio": 0.0},
+            {"cooldown_reclaim_vol_ratio": -1.0},
             {"s2_min_gap": 0},
             {"s2_min_gap": 10, "s2_max_gap": 5},
             {"s3_peak_lookback": 2},
+            {"s3_sustained_vol_ma60_ratio": 0.0},
+            {"s3_sustained_vol_ma20_floor": -0.5},
+            {"s3_sustained_min_drop_pct": 0.0},
+            {"s3_sustained_bull_vol_ratio": 0.0},
             {"s4_peak_tol": 1.0},
             {"min_pullback_pct": 0.0},
             {"heavy_vol_ratio": -1.0},
@@ -286,19 +299,67 @@ class TestDistributionIndicator:
 
     def test_cooldown_window_duration_and_enable_flags(self):
         df = _apply_s1_bar(_make_rally_df(105), 70, fake_red=False)
-        ind = DistributionIndicator(cooldown_days=20)
-        res = ind.calculate(df)
+        res = DistributionIndicator(cooldown_days=20).calculate(df)
 
         # Signal at bar 70 -> cooldown active for [70..89] (20 bars), expires at bar 90
         assert bool(res["in_distribution_cooldown"].iloc[69]) is False
         assert res["in_distribution_cooldown"].iloc[70:90].all()
         assert bool(res["in_distribution_cooldown"].iloc[90]) is False
 
+        # Default cooldown_days=30 -> active for [70..99] (30 bars), expires at bar 100
+        res_default = DistributionIndicator().calculate(df)
+        assert bool(res_default["in_distribution_cooldown"].iloc[69]) is False
+        assert res_default["in_distribution_cooldown"].iloc[70:100].all()
+        assert bool(res_default["in_distribution_cooldown"].iloc[100]) is False
+
         # Disabling S1 suppresses the S1 trigger and cooldown
         res_disabled = DistributionIndicator(cooldown_days=20, enable_s1=False).calculate(df)
         assert bool(res_disabled["dist_s1"].iloc[70]) is False
         assert bool(res_disabled["is_distribution_signal"].iloc[70]) is False
         assert bool(res_disabled["in_distribution_cooldown"].iloc[70]) is False
+
+    def test_cooldown_peak_anchored_volume_reclaim(self):
+        # Bar 70 reaches wave peak 17.50, bar 72 triggers S2 at lower high 16.90.
+        base = _make_rally_df(105)
+        cols = ["open", "high", "low", "close", "volume"]
+        base.loc[70, cols] = [16.1, 17.50, 16.0, 17.20, 1000.0]
+        base.loc[71, cols] = [17.1, 17.15, 16.50, 16.70, 900.0]
+        base.loc[72, cols] = [16.85, 16.90, 15.40, 15.50, 2600.0]
+
+        # Case 1: M-top bounce closes > bar 72 high (17.10 > 16.90) but <= wave peak (17.50):
+        # must NOT clear cooldown even with heavy volume.
+        df_mtop = base.copy()
+        df_mtop.loc[75, cols] = [16.50, 17.20, 16.40, 17.10, 2200.0]
+        res_mtop = DistributionIndicator().calculate(df_mtop)
+        assert bool(res_mtop["dist_s2"].iloc[72]) is True
+        assert bool(res_mtop["in_distribution_cooldown"].iloc[75]) is True
+        assert bool(res_mtop["in_distribution_cooldown"].iloc[85]) is True
+
+        # Case 2: True breakout above wave peak (> 17.50) with low volume stays in cooldown
+        df_low_vol = base.copy()
+        df_low_vol.loc[75, cols] = [17.20, 18.00, 17.10, 17.80, 900.0]
+        res_low_vol = DistributionIndicator().calculate(df_low_vol)
+        assert bool(res_low_vol["in_distribution_cooldown"].iloc[75]) is True
+
+        # Case 3: Fake-red candle above wave peak (close > 17.50, close <= open) holds cooldown
+        df_fake_red = base.copy()
+        df_fake_red.loc[75, cols] = [18.10, 18.20, 17.55, 17.70, 2200.0]
+        res_fake_red = DistributionIndicator().calculate(df_fake_red)
+        assert bool(res_fake_red["in_distribution_cooldown"].iloc[75]) is True
+
+        # Case 4: Genuine bull breakout (close > 17.50, close > open, vol >= 1.2x MA20)
+        # clears cooldown immediately at bar 75 and remains False afterwards.
+        df_reclaim = base.copy()
+        df_reclaim.loc[75, cols] = [17.10, 18.00, 17.00, 17.80, 2200.0]
+        res_reclaim = DistributionIndicator().calculate(df_reclaim)
+        assert bool(res_reclaim["in_distribution_cooldown"].iloc[74]) is True
+        assert bool(res_reclaim["in_distribution_cooldown"].iloc[75]) is False
+        assert bool(res_reclaim["in_distribution_cooldown"].iloc[76]) is False
+
+        # Case 5: Disabling reclaim keeps full 30-day cooldown even after genuine breakout
+        res_no_reclaim = DistributionIndicator(cooldown_reclaim_enabled=False).calculate(df_reclaim)
+        assert bool(res_no_reclaim["in_distribution_cooldown"].iloc[75]) is True
+        assert bool(res_no_reclaim["in_distribution_cooldown"].iloc[90]) is True
 
     def test_causality_and_no_nan_or_input_mutation(self):
         df = _apply_s1_bar(_make_rally_df(95), 70, fake_red=False)
@@ -406,3 +467,62 @@ class TestDistributionIndicator:
         df.loc[67:68, "volume"] = float("nan")
         res = DistributionIndicator().calculate(df)
         assert bool(res["dist_s1"].iloc[70]) is True
+
+    def test_s3_sustained_high_volume_step_down_positive_and_negative(self):
+        df = _make_rally_df(95)
+        cols = ["open", "high", "low", "close", "volume"]
+        df.loc[70, cols] = [16.1, 16.5, 16.0, 16.4, 1000.0]
+        # Non-escalating bear bars with >= 6% drop and sustained >= 1.3x MA60 & >= 0.95x bull vol
+        df.loc[71, cols] = [16.3, 16.35, 15.85, 15.9, 1450.0]
+        df.loc[72, cols] = [15.85, 15.9, 15.45, 15.5, 1400.0]
+        df.loc[73, cols] = [15.45, 15.5, 15.0, 15.1, 1380.0]
+
+        res = DistributionIndicator().calculate(df)
+        assert bool(res["dist_s3"].iloc[73]) is True
+
+        # Negative: when recent bull candles had much higher volume (like 301101.SZ),
+        # shrinking bear volume (< 0.95x bull vol) must NOT trigger S3 even if > 1.3x MA60.
+        df_shrinking = df.copy()
+        df_shrinking.loc[66:70, "volume"] = 1800.0
+        res_no = DistributionIndicator().calculate(df_shrinking)
+        assert bool(res_no["dist_s3"].iloc[73]) is False
+
+    def test_gap_down_real_bear_triggers_big_bear_when_body_under_five_pct(self):
+        df = _make_rally_df(95)
+        # Inflate ATR on bars 56..69 so atr_bear_ok is False; at bar 71 body=3.5% (< 5%
+        # abs_bear_ok) yet gap-down makes close drop vs bar 70 = 5.9% (>= 5%) -> S2 fires.
+        for i in range(56, 70):
+            mid = (df.loc[i, "open"] + df.loc[i, "close"]) / 2.0
+            df.loc[i, ["high", "low"]] = [mid + 1.2, mid - 1.2]
+        df.loc[70, ["open", "high", "low", "close", "volume"]] = [
+            16.2,
+            17.1,
+            16.1,
+            16.9,
+            1000.0,
+        ]
+        o = 16.9 * 0.975
+        c = o * 0.965  # intraday body = 3.5%, close drop vs bar 70 = -5.91%
+        df.loc[71, ["open", "high", "low", "close", "volume"]] = [
+            o,
+            o + 0.05,
+            c - 0.05,
+            c,
+            3500.0,
+        ]
+        res = DistributionIndicator().calculate(df)
+        assert bool(res["dist_s2"].iloc[71]) is True
+
+    def test_s4_left_peak_heavy_bear_within_two_bars_after_peak(self):
+        df = _make_rally_df(95)
+        cols = ["open", "high", "low", "close", "volume"]
+        # Bar 70 is peak (bull candle), bar 71 pauses, bar 72 (left_idx + 2) slams heavy bear
+        df.loc[70, cols] = [16.1, 16.6, 16.0, 16.5, 1100.0]
+        df.loc[71, cols] = [16.4, 16.5, 16.1, 16.3, 950.0]
+        df.loc[72, cols] = [16.2, 16.25, 15.2, 15.3, 2200.0]
+        for idx, val in [(73, 15.0), (74, 14.9), (75, 15.2), (76, 15.7)]:
+            df.loc[idx, cols] = [val - 0.05, val + 0.1, val - 0.1, val + 0.05, 900.0]
+        df.loc[77, cols] = [16.35, 16.45, 15.4, 15.5, 2400.0]
+
+        res = DistributionIndicator().calculate(df)
+        assert bool(res["dist_s4"].iloc[77]) is True

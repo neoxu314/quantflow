@@ -1,0 +1,813 @@
+{
+  "cases": [
+    {
+      "id": "01_s1_002080_sz_2025",
+      "file": "01_s1_002080_sz_2025.csv",
+      "code": "002080.SZ",
+      "name": "中材科技",
+      "group": "S1 加速后单日放天量大阴",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2025-08-25",
+        "2025-09-05"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S1"
+      ],
+      "observed_hits": [
+        {
+          "date": "2025-08-29",
+          "patterns": [
+            "S1"
+          ]
+        }
+      ],
+      "notes": "原稿 S1 典型案例：加速连涨后 2025-08-29 放天量收大阴线，短期最大回撤约 16.5%。"
+    },
+    {
+      "id": "02_s1_603213_sh_2025",
+      "file": "02_s1_603213_sh_2025.csv",
+      "code": "603213.SH",
+      "name": "镇洋发展",
+      "group": "S1 加速后单日放天量大阴",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2025-09-01",
+        "2025-09-10"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S1",
+        "S3",
+        "S5"
+      ],
+      "observed_hits": [
+        {
+          "date": "2025-09-03",
+          "patterns": [
+            "S1",
+            "S5"
+          ]
+        },
+        {
+          "date": "2025-09-04",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2025-09-05",
+          "patterns": [
+            "S3",
+            "S5"
+          ]
+        },
+        {
+          "date": "2025-09-08",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2025-09-09",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2025-09-10",
+          "patterns": [
+            "S5"
+          ]
+        }
+      ],
+      "notes": "小盘股典型 S1：停牌复牌后 2025-09-03 放天量大阴单顶见顶，次日跌停。CSV 已按 tradestatus==1 剔除 10 日停牌空白行。"
+    },
+    {
+      "id": "03_s1_300251_sz_2025",
+      "file": "03_s1_300251_sz_2025.csv",
+      "code": "300251.SZ",
+      "name": "光线传媒",
+      "group": "S1 加速后单日放天量大阴",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2025-02-14",
+        "2025-02-25"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S1",
+        "S5"
+      ],
+      "observed_hits": [
+        {
+          "date": "2025-02-17",
+          "patterns": [
+            "S1"
+          ]
+        },
+        {
+          "date": "2025-02-20",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2025-02-21",
+          "patterns": [
+            "S5"
+          ]
+        }
+      ],
+      "notes": "《哪吒2》加速见顶案例：2025-02-17 创天量收大阴线触发 S1，随后高位派发叠加 S5。"
+    },
+    {
+      "id": "04_s1_601390_sh_2014",
+      "file": "04_s1_601390_sh_2014.csv",
+      "code": "601390.SH",
+      "name": "中国中铁",
+      "group": "S1 加速后单日放天量大阴",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2014-12-18",
+        "2014-12-26"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S1"
+      ],
+      "observed_hits": [
+        {
+          "date": "2014-12-22",
+          "patterns": [
+            "S1"
+          ]
+        }
+      ],
+      "notes": "经典“一字断头”S1：加速涨停后 2014-12-22 高开下杀放天量触发 S1。"
+    },
+    {
+      "id": "05_s2_600016_sh_2013",
+      "file": "05_s2_600016_sh_2013.csv",
+      "code": "600016.SH",
+      "name": "民生银行2013",
+      "group": "S2 次高点放巨量长阴",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2013-02-05",
+        "2013-02-20"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S2",
+        "S3"
+      ],
+      "observed_hits": [
+        {
+          "date": "2013-02-07",
+          "patterns": [
+            "S2"
+          ]
+        },
+        {
+          "date": "2013-02-08",
+          "patterns": [
+            "S3"
+          ]
+        },
+        {
+          "date": "2013-02-18",
+          "patterns": [
+            "S3"
+          ]
+        }
+      ],
+      "notes": "经典次高点出货：2013-02-06 缩量新高后，02-07 未创新高突发巨量长阴（S2），后续转为阶梯放量下跌（S3）。"
+    },
+    {
+      "id": "06_s2_300059_sz_2020",
+      "file": "06_s2_300059_sz_2020.csv",
+      "code": "300059.SZ",
+      "name": "东方财富2020",
+      "group": "S2 次高点放巨量长阴",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2020-07-14",
+        "2020-07-22"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S2"
+      ],
+      "observed_hits": [
+        {
+          "date": "2020-07-16",
+          "patterns": [
+            "S2"
+          ]
+        }
+      ],
+      "notes": "2020-07-15 新高后，07-16 次高点放巨量长阴触发 S2，07-17 叠加 S3，之后横盘半年。"
+    },
+    {
+      "id": "07_s2_300750_sz_2021",
+      "file": "07_s2_300750_sz_2021.csv",
+      "code": "300750.SZ",
+      "name": "宁德时代2021",
+      "group": "S2 次高点放巨量长阴",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2021-12-03",
+        "2021-12-15"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S2",
+        "S3"
+      ],
+      "observed_hits": [
+        {
+          "date": "2021-12-07",
+          "patterns": [
+            "S2",
+            "S3"
+          ]
+        }
+      ],
+      "notes": "2021-12-07 高位次高点放量下跌 4.47% 触发 S2/S3（经绝对/ATR与大阴兼容规则捕获）。"
+    },
+    {
+      "id": "08_s3_600016_sh_2025",
+      "file": "08_s3_600016_sh_2025.csv",
+      "code": "600016.SH",
+      "name": "民生银行2025",
+      "group": "S3 新高后阶梯放量下跌",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2025-07-21",
+        "2025-08-15"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S3",
+        "S5"
+      ],
+      "observed_hits": [
+        {
+          "date": "2025-07-24",
+          "patterns": [
+            "S3"
+          ]
+        },
+        {
+          "date": "2025-07-29",
+          "patterns": [
+            "S5"
+          ]
+        }
+      ],
+      "notes": "2025-07 新高后连续阶梯放量小阴线派发（S3），后接 S5 绿肥红瘦。"
+    },
+    {
+      "id": "09_s3_000002_sz_2018",
+      "file": "09_s3_000002_sz_2018.csv",
+      "code": "000002.SZ",
+      "name": "万科A2018",
+      "group": "S3 新高后阶梯放量下跌",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2018-01-25",
+        "2018-02-10"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S3",
+        "S5"
+      ],
+      "observed_hits": [
+        {
+          "date": "2018-01-30",
+          "patterns": [
+            "S3",
+            "S5"
+          ]
+        },
+        {
+          "date": "2018-01-31",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2018-02-01",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2018-02-02",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2018-02-05",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2018-02-06",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2018-02-07",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2018-02-08",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2018-02-09",
+          "patterns": [
+            "S5"
+          ]
+        }
+      ],
+      "notes": "2018-01 见顶后连续放量阶梯杀跌，先后触发 S3 与 S5。"
+    },
+    {
+      "id": "10_s3_601002_sh_2025",
+      "file": "10_s3_601002_sh_2025.csv",
+      "code": "601002.SH",
+      "name": "晋亿实业2025",
+      "group": "S3 新高后阶梯放量下跌",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2025-08-11",
+        "2025-08-22"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "observed_hits": [
+        {
+          "date": "2025-08-12",
+          "patterns": [
+            "S2"
+          ]
+        },
+        {
+          "date": "2025-08-14",
+          "patterns": [
+            "S1"
+          ]
+        },
+        {
+          "date": "2025-08-18",
+          "patterns": [
+            "S3"
+          ]
+        }
+      ],
+      "notes": "典型 S1+S3 接力案例：2025-08-14 先出 S1，随后 08-18 触发新版 S3 持续放量阶梯下跌。"
+    },
+    {
+      "id": "11_s4_300253_sz_2025",
+      "file": "11_s4_300253_sz_2025.csv",
+      "code": "300253.SZ",
+      "name": "卫宁健康2025",
+      "group": "S4 双头双放量巨阴",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2025-02-14",
+        "2025-03-15"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S1",
+        "S2",
+        "S4"
+      ],
+      "observed_hits": [
+        {
+          "date": "2025-02-17",
+          "patterns": [
+            "S1"
+          ]
+        },
+        {
+          "date": "2025-03-10",
+          "patterns": [
+            "S2",
+            "S4"
+          ]
+        }
+      ],
+      "notes": "中盘股教科书级 M 头：2025-02-17 左峰 S1 假阴真阳砸盘，横盘后 03-10 右峰冲高回落触发 S2/S4。"
+    },
+    {
+      "id": "12_s4_601766_sh_2015",
+      "file": "12_s4_601766_sh_2015.csv",
+      "code": "601766.SH",
+      "name": "中国中车2015",
+      "group": "S4 双头/多重顶大盘综合出货",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2015-04-17",
+        "2015-05-05"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S1",
+        "S5"
+      ],
+      "observed_hits": [
+        {
+          "date": "2015-04-20",
+          "patterns": [
+            "S1"
+          ]
+        },
+        {
+          "date": "2015-04-21",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2015-04-22",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2015-04-23",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2015-04-27",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2015-04-28",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2015-04-29",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2015-04-30",
+          "patterns": [
+            "S5"
+          ]
+        }
+      ],
+      "notes": "“神车”历史见顶案例：2015-04-20 高位天量阴触发 S1，随后连续 7 日绿长红短触发 S5。"
+    },
+    {
+      "id": "13_s4s5_300059_sz_2019",
+      "file": "13_s4s5_300059_sz_2019.csv",
+      "code": "300059.SZ",
+      "name": "东方财富2019",
+      "group": "S4/S5 高位震荡缓出",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2019-02-25",
+        "2019-05-05"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S5"
+      ],
+      "observed_hits": [
+        {
+          "date": "2019-04-29",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2019-04-30",
+          "patterns": [
+            "S5"
+          ]
+        }
+      ],
+      "notes": "已知容差边界案例：03-08 跌停低点距左峰回落逾 9% 未直接命中 S4，但在顶部绿肥红瘦末段由 S5 捕获。"
+    },
+    {
+      "id": "14_s5_000758_sz_2010",
+      "file": "14_s5_000758_sz_2010.csv",
+      "code": "000758.SZ",
+      "name": "中色股份2010",
+      "group": "S5 顶部绿肥红瘦/反向双响炮",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2010-10-18",
+        "2010-11-22"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S5"
+      ],
+      "observed_hits": [
+        {
+          "date": "2010-11-15",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2010-11-16",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2010-11-18",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2010-11-19",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2010-11-22",
+          "patterns": [
+            "S5"
+          ]
+        }
+      ],
+      "notes": "顶部螺旋桨+两阴夹阳反向双响炮，2010-11-15 起连续触发 S5。"
+    },
+    {
+      "id": "15_s5_300027_sz_2013",
+      "file": "15_s5_300027_sz_2013.csv",
+      "code": "300027.SZ",
+      "name": "华谊兄弟2013",
+      "group": "S5 顶部绿长红短组合出货",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2013-09-24",
+        "2013-10-28"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S2",
+        "S3",
+        "S5"
+      ],
+      "observed_hits": [
+        {
+          "date": "2013-10-10",
+          "patterns": [
+            "S2"
+          ]
+        },
+        {
+          "date": "2013-10-17",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2013-10-18",
+          "patterns": [
+            "S3"
+          ]
+        },
+        {
+          "date": "2013-10-21",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2013-10-22",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2013-10-23",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2013-10-24",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2013-10-25",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2013-10-28",
+          "patterns": [
+            "S5"
+          ]
+        }
+      ],
+      "notes": "顶部先现 S2，随后 10 月中下旬接连触发 S5 绿肥红瘦及 S3 阶梯放量下跌，最终腰斩。"
+    },
+    {
+      "id": "16_mix_600030_sh_2024",
+      "file": "16_mix_600030_sh_2024.csv",
+      "code": "600030.SH",
+      "name": "中信证券2024",
+      "group": "大盘综合出货 (S1+S4+S5)",
+      "kind": "historical",
+      "source": "baostock",
+      "adjust": "qfq",
+      "signal_window": [
+        "2024-10-08",
+        "2024-12-10"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S5"
+      ],
+      "observed_hits": [
+        {
+          "date": "2024-11-25",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2024-11-26",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2024-11-27",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2024-11-28",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2024-11-29",
+          "patterns": [
+            "S5"
+          ]
+        },
+        {
+          "date": "2024-12-02",
+          "patterns": [
+            "S5"
+          ]
+        }
+      ],
+      "notes": "已知容差边界案例：2024-10-10 次高点距 10-09 高点回落逾 9% 未卡中 S2/S4，后续 11 月末顶部绿肥红瘦由 S5 捕获。"
+    },
+    {
+      "id": "17_live_688018_sh_2026",
+      "file": "17_live_688018_sh_2026.csv",
+      "code": "688018.SH",
+      "name": "乐鑫科技",
+      "group": "实战校准正例 (中证500)",
+      "kind": "live",
+      "source": "quantflow_snapshot",
+      "adjust": "qfq",
+      "signal_window": [
+        "2026-11-10",
+        "2026-12-10"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S2",
+        "S3"
+      ],
+      "expected_last_cooldown": true,
+      "observed_hits": [
+        {
+          "date": "2026-11-12",
+          "patterns": [
+            "S2"
+          ]
+        },
+        {
+          "date": "2026-11-16",
+          "patterns": [
+            "S3"
+          ]
+        }
+      ],
+      "notes": "11-12 触发 S2 次高点放巨量长阴，11-16 触发新版 S3 持续放量阶梯下跌；11-30 反弹未过 11-10 顶峰(183.85)，不得提前解除冷却，12-10 保持冷却拦截。"
+    },
+    {
+      "id": "18_live_603236_sh_2026",
+      "file": "18_live_603236_sh_2026.csv",
+      "code": "603236.SH",
+      "name": "移远通信",
+      "group": "实战校准正例 (中证1000)",
+      "kind": "live",
+      "source": "quantflow_snapshot",
+      "adjust": "qfq",
+      "signal_window": [
+        "2026-12-01",
+        "2026-12-10"
+      ],
+      "expected_any_signal": true,
+      "expected_patterns": [
+        "S3"
+      ],
+      "expected_last_cooldown": true,
+      "observed_hits": [
+        {
+          "date": "2026-12-04",
+          "patterns": [
+            "S3"
+          ]
+        }
+      ],
+      "notes": "12-02~12-04 阶梯连阴持续放量触发 S3，12-10 保持冷却拦截。"
+    },
+    {
+      "id": "19_live_neg_301101_sz_2026",
+      "file": "19_live_neg_301101_sz_2026.csv",
+      "code": "301101.SZ",
+      "name": "明月镜片",
+      "group": "实战校准反例 + 顶峰反包解除 (中证1000)",
+      "kind": "live",
+      "source": "quantflow_snapshot",
+      "adjust": "qfq",
+      "signal_window": [
+        "2026-11-15",
+        "2026-12-10"
+      ],
+      "expected_any_signal": false,
+      "expected_patterns": [],
+      "expected_last_cooldown": false,
+      "observed_hits": [],
+      "notes": "12 月初虽均量相对 MA60 略高但低于前 10 日阳线均量(约 0.78~0.87x)，不误判为 S3；前期 10-29 出货信号已于 11-05 放量突破波段顶峰反包解除，12-10 不在冷却期。"
+    }
+  ]
+}

@@ -68,24 +68,54 @@ class TestDailyBullishOversoldMacdAtrCnBuy:
 
     def test_blocks_entry_during_distribution_cooldown_and_recovers_after(self):
         df = _make_cn_test_df(110)
-        # Bars 75 and 90 satisfy all 4 DailyBullishOversoldMacdAtrBuy conditions
-        for idx in (75, 90):
+        # Signal at bar 70 blocks [70..99] under default cooldown_days=30; expires at bar 100
+        for idx in (75, 100):
             df.loc[idx, "MACD"] = -1.5
             df.loc[idx, "is_macd_atr_oversold"] = True
 
         unshielded = DailyBullishOversoldMacdAtrBuy().generate_signals(df)
         shielded = DailyBullishOversoldMacdAtrCnBuy().generate_signals(df)
 
-        # Without shield, both bar 75 and bar 90 trigger
+        # Without shield, both bar 75 and bar 100 trigger
         assert bool(unshielded["buy_signal"].iloc[75]) is True
-        assert bool(unshielded["buy_signal"].iloc[90]) is True
+        assert bool(unshielded["buy_signal"].iloc[100]) is True
 
-        # With shield (cooldown=20 -> [70..89]), bar 75 is blocked, bar 90 passes
+        # With shield (cooldown=30 -> [70..99]), bar 75 is blocked, bar 100 passes
         assert bool(shielded["buy_signal"].iloc[75]) is False
         assert shielded["signal_reason"].iloc[75] == ""
-        assert bool(shielded["buy_signal"].iloc[90]) is True
-        assert "[A股]" in shielded["signal_reason"].iloc[90]
-        assert "no distribution cooldown" in shielded["signal_reason"].iloc[90]
+        assert bool(shielded["buy_signal"].iloc[100]) is True
+        assert "[A股]" in shielded["signal_reason"].iloc[100]
+        assert "no distribution cooldown" in shielded["signal_reason"].iloc[100]
+
+    def test_peak_anchored_reclaim_unblocks_strategy_entry_while_mtop_stays_blocked(self):
+        # Bar 70 has wave peak high = prev_c * 1.03 (~19.50); S1 triggers at bar 70.
+        df_mtop = _make_cn_test_df(110)
+        wave_peak = float(df_mtop.loc[70, "high"])
+        df_mtop.loc[75, ["open", "high", "low", "close", "volume"]] = [
+            wave_peak * 0.94,
+            wave_peak * 0.98,
+            wave_peak * 0.93,
+            wave_peak * 0.97,
+            3000.0,
+        ]
+        df_mtop.loc[80, "MACD"] = -1.5
+        df_mtop.loc[80, "is_macd_atr_oversold"] = True
+        res_mtop = DailyBullishOversoldMacdAtrCnBuy().generate_signals(df_mtop)
+        assert bool(res_mtop["buy_signal"].iloc[80]) is False
+
+        # Genuine volume breakout (close > wave_peak, bull candle, heavy vol) at bar 75
+        # clears cooldown so bar 80 can trigger entry.
+        df_reclaim = df_mtop.copy()
+        df_reclaim.loc[75, ["open", "high", "low", "close", "volume"]] = [
+            wave_peak * 0.98,
+            wave_peak * 1.05,
+            wave_peak * 0.97,
+            wave_peak * 1.04,
+            3000.0,
+        ]
+        res_reclaim = DailyBullishOversoldMacdAtrCnBuy().generate_signals(df_reclaim)
+        assert bool(res_reclaim["in_distribution_cooldown"].iloc[75]) is False
+        assert bool(res_reclaim["buy_signal"].iloc[80]) is True
 
     def test_yaml_override_cooldown_days_changes_shield_window(self):
         df = _make_cn_test_df(105)

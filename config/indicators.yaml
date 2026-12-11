@@ -77,7 +77,9 @@ indicators:
   Distribution:
     enabled: true
     params:
-      cooldown_days: 20
+      cooldown_days: 30
+      cooldown_reclaim_enabled: true
+      cooldown_reclaim_vol_ratio: 1.2
       ma_short: 20
       ma_long: 60
       rally_window: 20
@@ -106,6 +108,10 @@ indicators:
       s3_down_days: 3
       s3_vol_ratio: 1.3
       s3_peak_lookback: 10
+      s3_sustained_vol_ma60_ratio: 1.3
+      s3_sustained_vol_ma20_floor: 0.8
+      s3_sustained_min_drop_pct: 0.06
+      s3_sustained_bull_vol_ratio: 0.95
       s4_min_gap: 5
       s4_max_gap: 30
       s4_peak_tol: 0.04

@@ -359,8 +359,8 @@ class DailyBullishOversoldMacdAtrCnBuy(BuyStrategy):
     适用于 A 股日线级别。在 DailyBullishOversoldMacdAtrBuy 全部条件
     （双线多头排列、KDJ J < 20、收盘价 >= 多空线、MACD 柱 < -k * 前N日ATR、
     多空线斜率向上且短期线未深拐及未处于老透支鱼尾期）基础上，额外要求最近
-    cooldown_days 个交易日（默认 20 日）内未触发 S1~S5 主力出货信号，
-    避免高位出货后在均线附近接飞刀。
+    cooldown_days 个交易日（默认 30 日，支持波段顶峰最高价放量反包提前解除）
+    内未触发 S1~S5 主力出货信号，避免高位出货后在均线附近接飞刀。
     """
 
     @property
