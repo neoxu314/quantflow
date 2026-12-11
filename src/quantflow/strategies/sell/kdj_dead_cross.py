@@ -44,3 +44,41 @@ class KDJDeadCrossSell(SellStrategy):
         )
         
         return df
+
+    def get_diagnostic_steps(self, df: pd.DataFrame) -> List[dict]:
+        if df.empty:
+            return []
+        if "K" not in df.columns or "D" not in df.columns:
+            df = IndicatorFactory.create("KDJ").calculate(df)
+        curr = df.iloc[-1]
+        k_val, d_val = curr.get("K"), curr.get("D")
+        k_below = bool(pd.notna(k_val) and pd.notna(d_val) and k_val < d_val)
+        if len(df) >= 2:
+            prev = df.iloc[-2]
+            pk, pd_ = prev.get("K"), prev.get("D")
+            prev_ge = bool(pd.notna(pk) and pd.notna(pd_) and pk >= pd_)
+            prev_detail = (
+                f"prev_K={pk:.1f}, prev_D={pd_:.1f}"
+                if pd.notna(pk) and pd.notna(pd_)
+                else "prev=-"
+            )
+        else:
+            prev_ge = False
+            prev_detail = "insufficient_bars"
+        curr_detail = (
+            f"K={k_val:.1f}, D={d_val:.1f}" if pd.notna(k_val) and pd.notna(d_val) else "K/D=-"
+        )
+        return [
+            {
+                "id": "k_below_d",
+                "label": "当日 K < D",
+                "passed": k_below,
+                "detail": curr_detail,
+            },
+            {
+                "id": "prev_k_ge_d",
+                "label": "前日 K ≥ D (死叉穿越)",
+                "passed": prev_ge,
+                "detail": prev_detail,
+            },
+        ]

@@ -9,7 +9,11 @@ import {
     mdToHtml,
     countMarkdownTasks,
     toggleMarkdownTask,
-    buildStrategyNotesTemplate
+    buildStrategyNotesTemplate,
+    computeParamDiff,
+    parseParamInputValue,
+    formatDeltaBadge,
+    summarizeChangedParams
 } from "./utils.js";
 
 interface WatchlistItem {
@@ -121,6 +125,103 @@ interface RunProgress {
     sequence?: number;
 }
 
+interface FunnelStepInfo {
+    id: string;
+    label: string;
+    sequential_passed: number;
+    sequential_dropped: number;
+    independent_passed: number;
+    independent_rate: number;
+    leave_one_out_signals: number;
+    leave_one_out_gain: number;
+}
+
+interface FunnelNearMiss {
+    code: string;
+    name: string;
+    failed_step_id: string;
+    failed_step_label: string;
+    failed_detail: string;
+}
+
+interface StrategyFunnelDiag {
+    strategy: string;
+    strategy_id: string | null;
+    signal_type: string;
+    analyzed: number;
+    matched: number;
+    steps: FunnelStepInfo[];
+    near_misses: FunnelNearMiss[];
+    near_miss_total: number;
+}
+
+interface DiagnosticsResponse {
+    supported: boolean;
+    reason?: string;
+    source_run_id?: string;
+    run_type?: string;
+    task_name?: string;
+    available_tasks?: string[];
+    as_of?: string | null;
+    adjust?: string | null;
+    replayed_from?: string | null;
+    strategies?: string[];
+    indicator_params?: Record<string, Record<string, any>>;
+    summary?: Record<string, any>;
+    diagnostics?: StrategyFunnelDiag[];
+}
+
+interface SimulateResponse {
+    ok: boolean;
+    source_run_id: string;
+    task_name: string;
+    available_tasks: string[];
+    as_of: string | null;
+    adjust: string | null;
+    baseline: {
+        strategies: string[];
+        indicator_params: Record<string, Record<string, any>>;
+        signal_count: number;
+        analyzed: number;
+        total: number;
+        diagnostics: StrategyFunnelDiag[];
+    };
+    simulated: {
+        strategies: string[];
+        indicator_params: Record<string, Record<string, any>>;
+        changed_params: Record<string, Record<string, { from: any; to: any }>>;
+        signal_count: number;
+        buy_signal_count: number;
+        sell_signal_count: number;
+        summary: Record<string, any>;
+        diagnostics: StrategyFunnelDiag[];
+        signals: Record<string, any>[];
+        duration_ms: number;
+    };
+}
+
+interface SimTrialRecord {
+    label: string;
+    strategies: string[];
+    params: Record<string, Record<string, any>>;
+    result: SimulateResponse;
+}
+
+interface SimSessionState {
+    taskName: string | null;
+    loading: boolean;
+    loadError: string | null;
+    baseline: DiagnosticsResponse | null;
+    draftStrategies: string[];
+    draftParams: Record<string, Record<string, any>>;
+    viewMode: "baseline" | "simulated";
+    lastSimulation: SimulateResponse | null;
+    trials: SimTrialRecord[];
+    busy: boolean;
+    simError: string | null;
+    replaying: boolean;
+}
+
 interface TaskFileInfo {
     filename: string;
     taskCount: number;
@@ -154,6 +255,8 @@ const state = {
     // Index watchlist refresh state
     refreshingWatchlist: null as string | null,
     refreshingAllIndices: false,
+    // Per-run diagnostics & read-only simulation state
+    simSessions: new Map<string, SimSessionState>(),
 };
 
 async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -309,10 +412,19 @@ function renderRunsDetail(run: RunRecord | null) {
     emptyState.classList.add("hidden");
     detail.classList.remove("hidden");
 
-    // Render all 4 sub-tab panels
+    // Toggle Funnel & Simulate sub-tab (only for strategy runs)
+    const diagBtn = document.getElementById("run-subtab-diagnostics");
+    const supportsDiag = run.run_type === "watchlist_run" || run.run_type === "task_run";
+    if (diagBtn) diagBtn.classList.toggle("hidden", !supportsDiag);
+    if (!supportsDiag && activeRunTab === "diagnostics") {
+        activeRunTab = "config";
+    }
+
+    // Render all sub-tab panels
     renderConfigTab(run);
     renderProgressTab(run);
     renderReportTab(run);
+    renderDiagnosticsTab(run);
     renderFilesTab(run);
 
     showRunTab(activeRunTab);
@@ -328,6 +440,9 @@ function showRunTab(tab: string) {
     document.querySelectorAll(".run-tab-content").forEach(panel => {
         panel.classList.toggle("hidden", panel.id !== `runtab-${tab}`);
     });
+    if (tab === "diagnostics" && state.selectedRun) {
+        ensureRunDiagnosticsLoaded(state.selectedRun);
+    }
 }
 
 function renderConfigTab(run: RunRecord) {
@@ -352,6 +467,12 @@ function renderConfigTab(run: RunRecord) {
     if (run.signal_count) {
         const label = run.run_type === "stock_scan" ? "Bars:" : "Signals:";
         html += `<span class="text-gray-500">${label}</span><span>${run.signal_count}</span>`;
+    }
+    if (run.config?.replayed_from) {
+        html += `<span class="text-gray-500">Replayed From:</span><span class="font-mono text-xs text-blue-700">${escapeHtml(run.config.replayed_from)}</span>`;
+    }
+    if (run.config?.indicator_overrides && Object.keys(run.config.indicator_overrides).length > 0) {
+        html += `<span class="text-gray-500">Indicator Overrides:</span><span class="font-mono text-xs">${escapeHtml(JSON.stringify(run.config.indicator_overrides))}</span>`;
     }
     if (run.error) html += `<span class="text-gray-500">Error:</span><span class="text-red-600">${escapeHtml(run.error)}</span>`;
     html += `</div></div>`;
@@ -534,6 +655,703 @@ function renderReportTab(run: RunRecord) {
                 panel.innerHTML = `<div class="text-gray-500 text-center py-8">${escapeHtml(data.message || "No content")}</div>`;
             }
         }).catch(() => { panel.innerHTML = '<div class="text-red-500 text-center">Failed to load</div>'; });
+}
+
+// ---- Funnel Diagnostics & Read-Only Snapshot Simulation ----
+
+const DISTRIBUTION_KEY_PARAMS = new Set([
+    "cooldown_days",
+    "enable_s1",
+    "enable_s2",
+    "enable_s3",
+    "enable_s4",
+    "enable_s5",
+]);
+
+function deepClone<T>(obj: T): T {
+    return JSON.parse(JSON.stringify(obj));
+}
+
+function getOrCreateSimSession(runId: string): SimSessionState {
+    let session = state.simSessions.get(runId);
+    if (!session) {
+        session = {
+            taskName: null,
+            loading: false,
+            loadError: null,
+            baseline: null,
+            draftStrategies: [],
+            draftParams: {},
+            viewMode: "baseline",
+            lastSimulation: null,
+            trials: [],
+            busy: false,
+            simError: null,
+            replaying: false,
+        };
+        state.simSessions.set(runId, session);
+    }
+    return session;
+}
+
+function getRequiredIndicatorsForStrategies(strategyIds: string[]): string[] {
+    const req: string[] = [];
+    const seen = new Set<string>();
+    for (const sid of strategyIds) {
+        const lib = state.libraryStrategies.find(s => s.id === sid);
+        for (const indName of lib?.required_indicators || []) {
+            if (!seen.has(indName)) {
+                seen.add(indName);
+                req.push(indName);
+            }
+        }
+    }
+    return req;
+}
+
+function syncDraftParamsWithStrategies(session: SimSessionState): void {
+    const reqInds = getRequiredIndicatorsForStrategies(session.draftStrategies);
+    const baseInds = session.baseline?.indicator_params || {};
+    for (const indName of reqInds) {
+        if (!session.draftParams[indName]) {
+            if (baseInds[indName]) {
+                session.draftParams[indName] = deepClone(baseInds[indName]);
+            } else {
+                const libInd = state.libraryIndicators.find(i => i.name === indName);
+                if (libInd?.params) {
+                    session.draftParams[indName] = deepClone(libInd.params);
+                }
+            }
+        }
+    }
+}
+
+async function ensureRunDiagnosticsLoaded(run: RunRecord, taskName?: string): Promise<void> {
+    if (run.run_type !== "watchlist_run" && run.run_type !== "task_run") return;
+    if (isActiveRunStatus(run.status)) return;
+    const session = getOrCreateSimSession(run.id);
+    if (session.loading) return;
+    if (session.baseline && (!taskName || session.taskName === taskName)) {
+        renderDiagnosticsTab(run);
+        return;
+    }
+    session.loading = true;
+    session.loadError = null;
+    renderDiagnosticsTab(run);
+    try {
+        const qs = taskName ? `?task=${encodeURIComponent(taskName)}` : "";
+        const data = await api<DiagnosticsResponse>(`/api/runs/${encodeURIComponent(run.id)}/diagnostics${qs}`);
+        if (state.selectedRunId !== run.id) return;
+        session.baseline = data;
+        session.taskName = data.task_name || taskName || null;
+        if (data.supported) {
+            session.draftStrategies = [...(data.strategies || [])];
+            session.draftParams = deepClone(data.indicator_params || {});
+            session.viewMode = "baseline";
+            session.lastSimulation = null;
+            session.trials = [];
+            session.simError = null;
+        }
+    } catch (e: unknown) {
+        session.loadError = (e as Error).message || "Failed to load diagnostics";
+    } finally {
+        session.loading = false;
+        if (state.selectedRunId === run.id) {
+            renderDiagnosticsTab(run);
+        }
+    }
+}
+
+function renderFunnelCardsHtml(
+    diags: StrategyFunnelDiag[],
+    baseDiags: StrategyFunnelDiag[] | null,
+    isSim: boolean
+): string {
+    if (!diags || diags.length === 0) {
+        return `<div class="text-sm text-gray-500 py-4 text-center">暂无可用的条件漏斗数据</div>`;
+    }
+    return diags.map(diag => {
+        const baseMatch = baseDiags?.find(b => b.strategy === diag.strategy);
+        const deltaBadge = isSim && baseMatch
+            ? `<span class="ml-2 text-xs px-1.5 py-0.5 rounded font-semibold ${
+                diag.matched > baseMatch.matched
+                    ? "bg-emerald-100 text-emerald-700"
+                    : diag.matched < baseMatch.matched
+                        ? "bg-red-100 text-red-700"
+                        : "bg-gray-100 text-gray-600"
+            }">${escapeHtml(formatDeltaBadge(baseMatch.matched, diag.matched))}</span>`
+            : "";
+        const analyzed = diag.analyzed || 0;
+        const rowsHtml = (diag.steps || []).map((step, idx) => {
+            const pctSeq = analyzed > 0 ? Math.round((step.sequential_passed / analyzed) * 100) : 0;
+            const pctInd = Math.round((step.independent_rate || 0) * 1000) / 10;
+            const gainCls = step.leave_one_out_gain > 0
+                ? "bg-emerald-100 text-emerald-800 font-semibold"
+                : "bg-gray-100 text-gray-600";
+            return `<tr class="border-t border-gray-100">
+                <td class="px-3 py-2 text-xs text-gray-800 font-medium">${idx + 1}. ${escapeHtml(step.label)}</td>
+                <td class="px-3 py-2 text-xs">
+                    <div class="flex items-center gap-2">
+                        <div class="w-20 bg-gray-100 rounded h-2 overflow-hidden flex-shrink-0">
+                            <div class="h-full ${isSim ? "bg-amber-500" : "bg-blue-500"}" style="width:${pctSeq}%"></div>
+                        </div>
+                        <span class="font-mono text-gray-900">${step.sequential_passed}</span>
+                        <span class="text-gray-400 font-mono">(-${step.sequential_dropped})</span>
+                    </div>
+                </td>
+                <td class="px-3 py-2 text-xs font-mono text-gray-700">${step.independent_passed}/${analyzed} (${pctInd.toFixed(1)}%)</td>
+                <td class="px-3 py-2 text-xs">
+                    <span class="inline-block px-2 py-0.5 rounded font-mono ${gainCls}">${step.leave_one_out_signals} (+${step.leave_one_out_gain})</span>
+                </td>
+            </tr>`;
+        }).join("");
+
+        const nearMissHtml = (diag.near_misses && diag.near_misses.length > 0)
+            ? `<details class="mt-2 bg-gray-50 rounded border border-gray-200 px-3 py-2">
+                <summary class="text-xs font-medium text-gray-700 cursor-pointer">近似命中 Near-Miss（仅差 1 个条件，共 ${diag.near_miss_total} 只，展示前 ${diag.near_misses.length} 只）</summary>
+                <div class="mt-2 space-y-1 text-xs">
+                    ${diag.near_misses.map(m => `<div class="flex flex-wrap items-center gap-2 text-gray-700">
+                        <span class="font-mono font-semibold">${escapeHtml(m.code)}</span>
+                        ${m.name ? `<span class="text-gray-500">${escapeHtml(m.name)}</span>` : ""}
+                        <span class="text-red-600">未过: ${escapeHtml(m.failed_step_label)}</span>
+                        ${m.failed_detail ? `<code class="bg-white border px-1 rounded text-[11px]">${escapeHtml(m.failed_detail)}</code>` : ""}
+                    </div>`).join("")}
+                </div>
+            </details>`
+            : "";
+
+        return `<div class="border border-gray-200 rounded-lg p-3 bg-white">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div class="font-medium text-sm text-gray-900">${escapeHtml(diag.strategy)}</div>
+                <div class="text-xs text-gray-600">
+                    已分析 <span class="font-mono font-semibold">${analyzed}</span> 只 •
+                    命中 <span class="font-mono font-semibold">${diag.matched}</span> 只${deltaBadge}
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-left">
+                    <thead class="bg-gray-50 text-[11px] text-gray-500 uppercase">
+                        <tr>
+                            <th class="px-3 py-1.5">条件步骤</th>
+                            <th class="px-3 py-1.5">顺序漏斗 (淘汰)</th>
+                            <th class="px-3 py-1.5">独立通过率</th>
+                            <th class="px-3 py-1.5">单条件消融 (只放宽此项)</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+            </div>
+            ${nearMissHtml}
+        </div>`;
+    }).join("");
+}
+
+function renderParamInputHtml(
+    indName: string,
+    key: string,
+    val: any,
+    baseVal: any
+): string {
+    const changed = JSON.stringify(val) !== JSON.stringify(baseVal);
+    const borderCls = changed ? "border-amber-400 bg-amber-50/40" : "border-gray-300 bg-white";
+    const baseDisplay = Array.isArray(baseVal) ? `[${baseVal.join(",")}]` : String(baseVal ?? "默认");
+    const changedTag = changed
+        ? `<span class="ml-1 text-[10px] px-1 py-0.2 rounded bg-amber-100 text-amber-800 font-medium">已改</span>`
+        : "";
+    let controlHtml = "";
+    if (typeof val === "boolean") {
+        controlHtml = `<label class="flex items-center gap-2 text-xs text-gray-800 cursor-pointer">
+            <input type="checkbox" class="sim-param-input rounded border-gray-300 text-amber-600" data-ind="${escapeHtml(indName)}" data-param="${escapeHtml(key)}" ${val ? "checked" : ""}>
+            <span>${val ? "true" : "false"}</span>
+        </label>`;
+    } else if (Array.isArray(val)) {
+        controlHtml = `<input type="text" class="sim-param-input w-full border ${borderCls} rounded px-2 py-1 text-xs font-mono" data-ind="${escapeHtml(indName)}" data-param="${escapeHtml(key)}" value="${escapeHtml(val.join(", "))}">`;
+    } else {
+        controlHtml = `<input type="number" step="any" class="sim-param-input w-full border ${borderCls} rounded px-2 py-1 text-xs font-mono" data-ind="${escapeHtml(indName)}" data-param="${escapeHtml(key)}" value="${escapeHtml(String(val))}">`;
+    }
+    return `<div class="p-2 rounded border ${changed ? "border-amber-300 bg-amber-50/30" : "border-gray-200 bg-white"}">
+        <div class="flex items-center justify-between gap-1 mb-1">
+            <span class="text-xs font-medium text-gray-700 truncate" title="${escapeHtml(key)}">${escapeHtml(key)}${changedTag}</span>
+            <span class="text-[10px] text-gray-400 font-mono flex-shrink-0">原: ${escapeHtml(baseDisplay)}</span>
+        </div>
+        ${controlHtml}
+    </div>`;
+}
+
+function renderDiagnosticsTab(run: RunRecord) {
+    const panel = document.getElementById("runtab-diagnostics");
+    if (!panel) return;
+    if (run.run_type !== "watchlist_run" && run.run_type !== "task_run") {
+        panel.innerHTML = '<div class="text-sm text-gray-500 text-center py-8">单股扫描不支持策略过滤漏斗</div>';
+        return;
+    }
+    if (isActiveRunStatus(run.status)) {
+        panel.innerHTML = '<div class="text-sm text-gray-500 text-center py-8">运行完成后可查看过滤漏斗与只读参数试算</div>';
+        return;
+    }
+
+    const session = getOrCreateSimSession(run.id);
+    if (session.loading) {
+        panel.innerHTML = '<div class="text-sm text-gray-500 text-center py-8">正在加载快照与过滤漏斗...</div>';
+        return;
+    }
+    if (session.loadError) {
+        panel.innerHTML = `<div class="text-sm text-red-600 text-center py-6">${escapeHtml(session.loadError)}</div>`;
+        return;
+    }
+    if (!session.baseline) {
+        panel.innerHTML = '<div class="text-sm text-gray-500 text-center py-8">切换到此标签页后将自动加载漏斗诊断</div>';
+        return;
+    }
+    if (!session.baseline.supported) {
+        panel.innerHTML = `<div class="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded p-4 text-center">${escapeHtml(session.baseline.reason || "当前 Run 不支持漏斗诊断")}</div>`;
+        return;
+    }
+
+    const base = session.baseline;
+    const isSim = session.viewMode === "simulated" && session.lastSimulation !== null;
+    const sim = session.lastSimulation;
+    const activeDiags = isSim ? sim!.simulated.diagnostics : (base.diagnostics || []);
+    const baseSummary = base.summary || {};
+    const baseSignalCount = Number(baseSummary.signal ?? 0);
+    const baseAnalyzed = Number(baseSummary.analyzed ?? 0);
+    const baseTotal = Number(baseSummary.total ?? 0);
+    const availableTasks = base.available_tasks || [];
+
+    // 1. Immutable frozen snapshot header
+    const taskSelectorHtml = availableTasks.length > 1
+        ? `<label class="text-xs text-gray-600 flex items-center gap-1.5">任务:
+            <select id="sim-task-select" class="border border-gray-300 rounded px-2 py-0.5 text-xs bg-white">
+                ${availableTasks.map(t => `<option value="${escapeHtml(t)}" ${t === session.taskName ? "selected" : ""}>${escapeHtml(t)}</option>`).join("")}
+            </select>
+          </label>`
+        : "";
+
+    const headerStripHtml = `<div class="bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-semibold">原始冻结快照 (只读)</span>
+            <span class="text-gray-600">截止: <span class="font-mono">${escapeHtml(base.as_of || "-")}</span></span>
+            <span class="text-gray-600">复权: <span class="font-mono">${escapeHtml(base.adjust || "-")}</span></span>
+            <span class="text-gray-600">分析覆盖: <span class="font-mono">${baseAnalyzed}/${baseTotal}</span></span>
+            <span class="text-gray-600">原始信号: <span class="font-mono font-semibold">${baseSignalCount}</span></span>
+            ${base.replayed_from ? `<span class="text-blue-700">派生自: <span class="font-mono">${escapeHtml(base.replayed_from)}</span></span>` : ""}
+        </div>
+        ${taskSelectorHtml}
+    </div>`;
+
+    // 2. View mode banner
+    let modeBannerHtml = "";
+    if (isSim && sim) {
+        const diffChips = summarizeChangedParams(sim.simulated.changed_params);
+        const deltaStr = formatDeltaBadge(baseSignalCount, sim.simulated.signal_count);
+        modeBannerHtml = `<div class="bg-amber-50 border border-amber-300 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="font-semibold text-amber-900">🧪 只读试算预览（未修改原 Run）</span>
+                <span class="text-amber-800">信号: <span class="font-mono font-semibold">${baseSignalCount} → ${sim.simulated.signal_count} (${escapeHtml(deltaStr)})</span></span>
+                <span class="text-amber-700 font-mono">${sim.simulated.duration_ms}ms</span>
+                ${diffChips.map(ch => `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-mono text-[11px]">${escapeHtml(ch)}</span>`).join("")}
+            </div>
+            <div class="flex items-center gap-2">
+                <button id="btn-view-baseline" type="button" class="text-xs px-2.5 py-1 rounded border border-amber-400 bg-white text-amber-900 hover:bg-amber-100">↩ 查看原始结果</button>
+                <button id="btn-reset-sim-top" type="button" class="text-xs px-2.5 py-1 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-100">↺ 重置参数</button>
+            </div>
+        </div>`;
+    } else {
+        modeBannerHtml = `<div class="bg-blue-50/70 border border-blue-200 rounded-lg px-4 py-2 text-xs text-blue-900 flex items-center justify-between">
+            <span>当前展示：<strong>原始运行结果</strong>（未修改参数；下方可进行重复只读参数试算）</span>
+            ${sim ? `<button id="btn-view-last-sim" type="button" class="text-xs px-2 py-0.5 rounded bg-amber-100 text-amber-900 hover:bg-amber-200">查看最近试算 (${sim.simulated.signal_count} 信号)</button>` : ""}
+        </div>`;
+    }
+
+    // 3. Trial history chip bar
+    let trialBarHtml = "";
+    if (session.trials.length > 0) {
+        trialBarHtml = `<div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <span class="text-gray-500">对比切换:</span>
+            <button type="button" id="btn-trial-baseline" class="px-2.5 py-1 rounded-full border ${!isSim ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-700 border-gray-300 hover:bg-gray-50"}">
+                原始结果: ${baseSignalCount} 信号
+            </button>
+            ${session.trials.map((tr, idx) => {
+                const active = isSim && sim === tr.result;
+                return `<button type="button" class="sim-trial-chip px-2.5 py-1 rounded-full border ${active ? "bg-amber-500 text-white border-amber-500" : "bg-white text-gray-700 border-gray-300 hover:bg-amber-50"}" data-trial-idx="${idx}">
+                    ${escapeHtml(tr.label)}: ${tr.result.simulated.signal_count} 信号
+                </button>`;
+            }).join("")}
+        </div>`;
+    }
+
+    // 4. Funnel tables + simulated signals table
+    const funnelHtml = renderFunnelCardsHtml(activeDiags, base.diagnostics || null, isSim);
+    let simSignalsHtml = "";
+    if (isSim && sim) {
+        const sigs = sim.simulated.signals || [];
+        if (sigs.length > 0) {
+            simSignalsHtml = `<div class="border border-amber-200 rounded-lg p-3 bg-white">
+                <h4 class="text-sm font-semibold text-gray-900 mb-2">🧪 试算命中股票 (${sigs.length})</h4>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200 text-xs">
+                        <thead class="bg-gray-50 text-gray-500 uppercase">
+                            <tr>
+                                <th class="px-3 py-1.5 text-left">代码</th>
+                                <th class="px-3 py-1.5 text-left">名称</th>
+                                <th class="px-3 py-1.5 text-left">收盘价</th>
+                                <th class="px-3 py-1.5 text-left">命中策略</th>
+                                <th class="px-3 py-1.5 text-left">触发原因</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            ${sigs.map(item => {
+                                const strats = [...(item.matched_buy_strategies || []), ...(item.matched_sell_strategies || [])].join(", ");
+                                const closeStr = typeof item.price === "number" ? item.price.toFixed(4) : "-";
+                                return `<tr>
+                                    <td class="px-3 py-1.5 font-mono font-medium">${escapeHtml(item.code)}</td>
+                                    <td class="px-3 py-1.5 text-gray-700">${escapeHtml(item.name || "-")}</td>
+                                    <td class="px-3 py-1.5 font-mono">${closeStr}</td>
+                                    <td class="px-3 py-1.5 text-blue-700">${escapeHtml(strats)}</td>
+                                    <td class="px-3 py-1.5 text-gray-600">${escapeHtml((item.reasons || []).join("; "))}</td>
+                                </tr>`;
+                            }).join("")}
+                        </tbody>
+                    </table>
+                </div>
+            </div>`;
+        } else {
+            simSignalsHtml = `<div class="border border-amber-200 rounded-lg p-3 bg-white text-xs text-gray-500 text-center">本次试算命中 0 只股票</div>`;
+        }
+    }
+
+    // 5. What-If Sandbox Card
+    const availableStrats: { id: string; name: string }[] =
+        state.libraryStrategies.length > 0
+            ? state.libraryStrategies.map(s => ({ id: s.id, name: `${s.id} (${s.name})` }))
+            : (state.strategies.length > 0
+                ? state.strategies.map(s => ({ id: s.id, name: `${s.id} (${s.name})` }))
+                : (base.strategies || []).map(id => ({ id, name: id })));
+
+    const reqInds = getRequiredIndicatorsForStrategies(session.draftStrategies);
+    const indicatorNamesToShow = reqInds.length > 0 ? reqInds : Object.keys(session.draftParams || {});
+    const baselineParams = base.indicator_params || {};
+
+    const indicatorsEditorHtml = indicatorNamesToShow.map(indName => {
+        const params = session.draftParams[indName] || {};
+        const baseIndParams = baselineParams[indName] || params;
+        const keys = Object.keys(params);
+        if (keys.length === 0) return "";
+        const indChanged = Object.keys(computeParamDiff({ [indName]: baseIndParams }, { [indName]: params })).length > 0;
+        if (indName === "Distribution") {
+            const primaryKeys = keys.filter(k => DISTRIBUTION_KEY_PARAMS.has(k));
+            const advKeys = keys.filter(k => !DISTRIBUTION_KEY_PARAMS.has(k));
+            return `<div class="border rounded-lg p-3 bg-white ${indChanged ? "border-amber-300" : "border-gray-200"}">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-semibold text-gray-800">${escapeHtml(indName)}</span>
+                    ${indChanged ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">参数已修改</span>' : ""}
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    ${primaryKeys.map(k => renderParamInputHtml(indName, k, params[k], baseIndParams[k])).join("")}
+                </div>
+                ${advKeys.length > 0 ? `<details class="mt-2">
+                    <summary class="text-xs text-gray-500 cursor-pointer hover:text-gray-700">展开高级参数 (${advKeys.length} 项)</summary>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mt-2">
+                        ${advKeys.map(k => renderParamInputHtml(indName, k, params[k], baseIndParams[k])).join("")}
+                    </div>
+                </details>` : ""}
+            </div>`;
+        }
+        return `<div class="border rounded-lg p-3 bg-white ${indChanged ? "border-amber-300" : "border-gray-200"}">
+            <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-semibold text-gray-800">${escapeHtml(indName)}</span>
+                ${indChanged ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">参数已修改</span>' : ""}
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                ${keys.map(k => renderParamInputHtml(indName, k, params[k], baseIndParams[k])).join("")}
+            </div>
+        </div>`;
+    }).join("");
+
+    const draftParamDiff = computeParamDiff(baselineParams, session.draftParams);
+    const hasParamChanges = Object.keys(draftParamDiff).length > 0;
+
+    const sandboxHtml = `<div class="border-2 border-dashed border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+        <div>
+            <h4 class="text-sm font-semibold text-gray-900">🧪 只读参数试算沙盒</h4>
+            <p class="text-xs text-gray-600 mt-0.5">仅使用本次已下载的冻结快照在本地重算，不会修改当前 Run，也不会重新拉取行情。</p>
+        </div>
+        <div>
+            <div class="text-xs font-medium text-gray-700 mb-1.5">策略选择</div>
+            <div class="flex flex-wrap gap-2">
+                ${availableStrats.map(st => {
+                    const checked = session.draftStrategies.includes(st.id);
+                    return `<label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs cursor-pointer ${checked ? "bg-white border-blue-400 text-blue-800 font-medium" : "bg-gray-50 border-gray-200 text-gray-600"}">
+                        <input type="checkbox" class="sim-strategy-checkbox rounded text-blue-600" value="${escapeHtml(st.id)}" ${checked ? "checked" : ""}>
+                        <span>${escapeHtml(st.name)}</span>
+                    </label>`;
+                }).join("")}
+            </div>
+        </div>
+        ${indicatorsEditorHtml ? `<div class="space-y-2">
+            <div class="text-xs font-medium text-gray-700">指标参数调整</div>
+            ${indicatorsEditorHtml}
+        </div>` : ""}
+        ${session.simError ? `<div class="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">${escapeHtml(session.simError)}</div>` : ""}
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-200">
+            <div class="flex flex-wrap items-center gap-2">
+                <button id="btn-run-simulate" type="button" class="text-xs px-3 py-1.5 rounded bg-amber-600 text-white font-medium hover:bg-amber-700 disabled:opacity-50" ${session.busy ? "disabled" : ""}>
+                    ${session.busy ? "⏳ 正在重算..." : "▶ 运行只读试算"}
+                </button>
+                <button id="btn-reset-simulate" type="button" class="text-xs px-3 py-1.5 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-100" ${session.busy ? "disabled" : ""}>
+                    ↺ 恢复原 Run 参数
+                </button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 border-l border-amber-200 pl-3">
+                <button id="btn-replay-run" type="button" class="text-xs px-3 py-1.5 rounded bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-50" ${session.replaying || session.busy ? "disabled" : ""}>
+                    ${session.replaying ? "⏳ 正在派生..." : "📋 基于快照派生新 Run (Replay)"}
+                </button>
+                <button id="btn-save-sim-defaults" type="button" class="text-xs px-2.5 py-1.5 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-100 disabled:opacity-40" ${!hasParamChanges || session.busy ? "disabled" : ""}>
+                    💾 保存参数到全局默认
+                </button>
+            </div>
+        </div>
+    </div>`;
+
+    panel.innerHTML = `<div class="space-y-3">
+        ${headerStripHtml}
+        ${modeBannerHtml}
+        ${trialBarHtml}
+        ${funnelHtml}
+        ${simSignalsHtml}
+        ${sandboxHtml}
+    </div>`;
+
+    bindDiagnosticsTabEvents(panel, run, session);
+}
+
+function bindDiagnosticsTabEvents(
+    panel: HTMLElement,
+    run: RunRecord,
+    session: SimSessionState
+): void {
+    panel.querySelector("#sim-task-select")?.addEventListener("change", (e) => {
+        const nextTask = (e.target as HTMLSelectElement).value;
+        session.baseline = null;
+        ensureRunDiagnosticsLoaded(run, nextTask);
+    });
+    panel.querySelector("#btn-view-baseline")?.addEventListener("click", () => {
+        session.viewMode = "baseline";
+        renderDiagnosticsTab(run);
+    });
+    panel.querySelector("#btn-trial-baseline")?.addEventListener("click", () => {
+        session.viewMode = "baseline";
+        renderDiagnosticsTab(run);
+    });
+    panel.querySelector("#btn-view-last-sim")?.addEventListener("click", () => {
+        if (session.lastSimulation) {
+            session.viewMode = "simulated";
+            renderDiagnosticsTab(run);
+        }
+    });
+    panel.querySelector("#btn-reset-sim-top")?.addEventListener("click", () => resetSimDraft(run));
+    panel.querySelector("#btn-reset-simulate")?.addEventListener("click", () => resetSimDraft(run));
+
+    panel.querySelectorAll<HTMLElement>(".sim-trial-chip").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const idx = Number(btn.dataset.trialIdx);
+            const trial = session.trials[idx];
+            if (!trial) return;
+            session.draftStrategies = [...trial.strategies];
+            session.draftParams = deepClone(trial.params);
+            session.lastSimulation = trial.result;
+            session.viewMode = "simulated";
+            session.simError = null;
+            renderDiagnosticsTab(run);
+        });
+    });
+
+    panel.querySelectorAll<HTMLInputElement>(".sim-strategy-checkbox").forEach(cb => {
+        cb.addEventListener("change", () => {
+            const checked = Array.from(panel.querySelectorAll<HTMLInputElement>(".sim-strategy-checkbox:checked"))
+                .map(el => el.value);
+            session.draftStrategies = checked;
+            syncDraftParamsWithStrategies(session);
+            renderDiagnosticsTab(run);
+        });
+    });
+
+    panel.querySelectorAll<HTMLInputElement>(".sim-param-input").forEach(input => {
+        const eventName = input.type === "checkbox" ? "change" : "input";
+        input.addEventListener(eventName, () => {
+            const indName = input.dataset.ind!;
+            const key = input.dataset.param!;
+            const template = session.baseline?.indicator_params?.[indName]?.[key]
+                ?? session.draftParams?.[indName]?.[key];
+            const rawVal: string | boolean = input.type === "checkbox" ? input.checked : input.value;
+            const parsed = parseParamInputValue(rawVal, template);
+            if (!parsed.ok) {
+                session.simError = `${indName}.${key}: ${parsed.error}`;
+                return;
+            }
+            session.simError = null;
+            if (!session.draftParams[indName]) session.draftParams[indName] = {};
+            session.draftParams[indName][key] = parsed.value;
+            if (input.type === "checkbox") {
+                renderDiagnosticsTab(run);
+            } else {
+                const diff = computeParamDiff(session.baseline?.indicator_params || {}, session.draftParams);
+                const saveBtn = panel.querySelector<HTMLButtonElement>("#btn-save-sim-defaults");
+                if (saveBtn) saveBtn.disabled = Object.keys(diff).length === 0 || session.busy;
+                const isModified = Boolean(diff[indName]?.[key]);
+                input.classList.toggle("border-amber-400", isModified);
+                input.classList.toggle("bg-amber-50/40", isModified);
+                input.classList.toggle("border-gray-300", !isModified);
+            }
+        });
+        if (input.type !== "checkbox") {
+            input.addEventListener("change", () => {
+                if (!session.simError) renderDiagnosticsTab(run);
+            });
+            input.addEventListener("keydown", (e: KeyboardEvent) => {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    runSimulation(run);
+                }
+            });
+        }
+    });
+
+    panel.querySelector("#btn-run-simulate")?.addEventListener("click", () => runSimulation(run));
+    panel.querySelector("#btn-replay-run")?.addEventListener("click", () => replayFromSimulation(run));
+    panel.querySelector("#btn-save-sim-defaults")?.addEventListener("click", () => saveDraftParamsToDefaults(run));
+}
+
+function resetSimDraft(run: RunRecord): void {
+    const session = getOrCreateSimSession(run.id);
+    if (!session.baseline) return;
+    session.draftStrategies = [...(session.baseline.strategies || [])];
+    session.draftParams = deepClone(session.baseline.indicator_params || {});
+    session.viewMode = "baseline";
+    session.simError = null;
+    renderDiagnosticsTab(run);
+}
+
+async function runSimulation(run: RunRecord): Promise<void> {
+    const session = getOrCreateSimSession(run.id);
+    if (!session.baseline || session.busy) return;
+    if (session.draftStrategies.length === 0) {
+        session.simError = "请至少选择一个策略再运行试算";
+        renderDiagnosticsTab(run);
+        return;
+    }
+    session.busy = true;
+    session.simError = null;
+    renderDiagnosticsTab(run);
+    try {
+        const reqInds = new Set(getRequiredIndicatorsForStrategies(session.draftStrategies));
+        const filteredParams: Record<string, Record<string, any>> = {};
+        for (const [indName, p] of Object.entries(session.draftParams)) {
+            if (reqInds.size === 0 || reqInds.has(indName)) {
+                filteredParams[indName] = p;
+            }
+        }
+        const res = await api<SimulateResponse>(`/api/runs/${encodeURIComponent(run.id)}/simulate`, {
+            method: "POST",
+            body: JSON.stringify({
+                task: session.taskName,
+                strategies: session.draftStrategies,
+                indicator_params: filteredParams,
+            }),
+        });
+        if (state.selectedRunId !== run.id) return;
+        session.lastSimulation = res;
+        session.viewMode = "simulated";
+        const chips = summarizeChangedParams(res.simulated.changed_params);
+        const label = chips.length > 0
+            ? `试算 #${session.trials.length + 1} (${chips[0]})`
+            : `试算 #${session.trials.length + 1}`;
+        session.trials = [
+            ...session.trials.slice(-7),
+            {
+                label,
+                strategies: [...session.draftStrategies],
+                params: deepClone(session.draftParams),
+                result: res,
+            },
+        ];
+    } catch (e: unknown) {
+        session.simError = (e as Error).message || "试算失败";
+    } finally {
+        session.busy = false;
+        if (state.selectedRunId === run.id) {
+            renderDiagnosticsTab(run);
+        }
+    }
+}
+
+async function replayFromSimulation(run: RunRecord): Promise<void> {
+    const session = getOrCreateSimSession(run.id);
+    if (!session.baseline || session.replaying) return;
+    if (session.draftStrategies.length === 0) {
+        session.simError = "请至少选择一个策略再派生新 Run";
+        renderDiagnosticsTab(run);
+        return;
+    }
+    session.replaying = true;
+    session.simError = null;
+    renderDiagnosticsTab(run);
+    try {
+        const diff = computeParamDiff(session.baseline.indicator_params || {}, session.draftParams);
+        const overrides: Record<string, Record<string, any>> = {};
+        for (const [indName, changes] of Object.entries(diff)) {
+            overrides[indName] = {};
+            for (const [k, ch] of Object.entries(changes)) {
+                overrides[indName][k] = ch.to;
+            }
+        }
+        const res = await api<{ ok: boolean; run_id: string; replayed_from: string }>(
+            `/api/runs/${encodeURIComponent(run.id)}/replay`,
+            {
+                method: "POST",
+                body: JSON.stringify({
+                    task: session.taskName,
+                    strategies: session.draftStrategies,
+                    indicator_params: overrides,
+                }),
+            }
+        );
+        if (!res.ok) throw new Error("Replay failed");
+        toast("已基于快照创建新 Run");
+        await loadRuns();
+        await selectRun(res.run_id);
+    } catch (e: unknown) {
+        session.simError = (e as Error).message || "派生新 Run 失败";
+        if (state.selectedRunId === run.id) {
+            renderDiagnosticsTab(run);
+        }
+    } finally {
+        session.replaying = false;
+    }
+}
+
+async function saveDraftParamsToDefaults(run: RunRecord): Promise<void> {
+    const session = getOrCreateSimSession(run.id);
+    if (!session.baseline) return;
+    const diff = computeParamDiff(session.baseline.indicator_params || {}, session.draftParams);
+    const changedInds = Object.keys(diff);
+    if (changedInds.length === 0) return;
+    const summaryLines = summarizeChangedParams(diff).join("\n");
+    if (!confirm(`确定将以下修改保存到全局默认配置 (config/indicators.yaml)？\n\n${summaryLines}\n\n注意：这会影响后续新建的 Run，不会修改当前历史 Run。`)) {
+        return;
+    }
+    try {
+        for (const indName of changedInds) {
+            await api("/api/library/indicators/params", {
+                method: "PUT",
+                body: JSON.stringify({ name: indName, params: session.draftParams[indName] }),
+            });
+        }
+        toast("已保存到全局指标默认配置");
+        await loadLibraryIndicators();
+    } catch (e: unknown) {
+        alert(`保存失败: ${(e as Error).message}`);
+    }
 }
 
 function renderFilesTab(run: RunRecord) {

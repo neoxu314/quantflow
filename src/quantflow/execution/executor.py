@@ -19,6 +19,7 @@ from quantflow.control import ExecutionCancelled, check_cancelled
 from quantflow.data import StockCode
 from quantflow.data.quality import inspect_daily_bars, normalize_ohlcv, tradable_bars
 from quantflow.data.trading_calendar import CALENDARS, completed_session
+from quantflow.execution.diagnostics import StrategyFunnelCollector, format_funnel_log
 from quantflow.execution.identity import execution_hash
 from quantflow.execution.storage import ExecutionResultItem, ScanResults, StockOutcome, Storage
 from quantflow.indicators.composer import IndicatorComposer
@@ -67,7 +68,7 @@ class Executor:
                 indicators[indicator.name] = indicator
         return list(indicators.values())
 
-    def _process_single(self, item, code, df, job, indicators=None):
+    def _evaluate_single(self, item, code, df, job, indicators=None):
         indicators = self._indicators(job.strategies) if indicators is None else indicators
         self.composer.indicators = indicators
         df = self.composer.compose(df)
@@ -79,6 +80,7 @@ class Executor:
         # The immutable indicator frame is the input to EVERY strategy.
         base = df.drop(columns=["buy_signal", "sell_signal", "signal_reason"], errors="ignore")
         buys, sells, reasons = [], [], []
+        per_strategy_diag = {}
         for strategy in job.strategies:
             check_cancelled()
             evaluated = strategy.generate_signals(base.copy())
@@ -86,18 +88,24 @@ class Executor:
             directions = (
                 ("buy", "sell") if strategy.signal_type == "mixed" else (strategy.signal_type,)
             )
+            matched = False
             for direction in directions:
                 value = row.get(f"{direction}_signal", False)
                 if pd.notna(value) and bool(value):
+                    matched = True
                     (buys if direction == "buy" else sells).append(strategy.name)
                     reason = row.get("signal_reason", "")
                     if pd.notna(reason) and reason:
                         reasons.append(str(reason))
+            per_strategy_diag[strategy.name] = {
+                "matched": matched,
+                "steps": strategy.get_diagnostic_steps(base),
+            }
         if not buys and not sells:
-            return None
+            return None, per_strategy_diag
         latest = df.iloc[-1]
         fields = dict.fromkeys(f for ind in indicators for f in ind.get_output_fields())
-        return ExecutionResultItem(
+        result_item = ExecutionResultItem(
             code=code.standard,
             name=code.name or getattr(item, "name", "") or "",
             buy_signals=len(buys),
@@ -113,6 +121,11 @@ class Executor:
             indicators={f: latest[f] for f in fields},
             strategy_params={ind.name: ind.params for ind in indicators},
         )
+        return result_item, per_strategy_diag
+
+    def _process_single(self, item, code, df, job, indicators=None):
+        result_item, _ = self._evaluate_single(item, code, df, job, indicators=indicators)
+        return result_item
 
     @staticmethod
     def _code_str(code):
@@ -177,6 +190,7 @@ class Executor:
             else {}
         )
         results = ScanResults(as_of=frozen["as_of"])
+        collectors = {s.name: StrategyFunnelCollector(s) for s in job.strategies}
         pending, total = [], len(job.items)
         # Completion count, rather than original item indices, remains monotonic across markets.
         completed = 0
@@ -209,9 +223,22 @@ class Executor:
                     checkpoint.mark_done(
                         task_key,
                         code.standard,
-                        stats={"outcome": asdict(outcome)},
+                        stats={
+                            "outcome": asdict(outcome),
+                            **({"diagnostics": stats["diagnostics"]} if "diagnostics" in stats else {}),
+                        },
                         result=cached[code.standard].to_dict() if code.standard in cached else None,
                     )
+                if "diagnostics" in stats and isinstance(stats["diagnostics"], dict):
+                    stock_name = getattr(item, "name", None) or code.name or ""
+                    for sname, sdiag in stats["diagnostics"].items():
+                        if sname in collectors and isinstance(sdiag, dict):
+                            collectors[sname].record(
+                                code.standard,
+                                stock_name,
+                                bool(sdiag.get("matched")),
+                                sdiag.get("steps"),
+                            )
                 results.outcomes.append(outcome)
                 if code.standard in cached:
                     results.append(cached[code.standard])
@@ -283,6 +310,7 @@ class Executor:
                     code.standard, "error", expected_session=session, calendar_warning=calendar_warning
                 )
                 result = None
+                per_strategy_diag = None
                 try:
                     if batch is not None:
                         df, source = batch.get(code.standard, (pd.DataFrame(), None))
@@ -338,7 +366,7 @@ class Executor:
                         if quality.status != "ok":
                             outcome.status = quality.status
                         else:
-                            result = self._process_single(
+                            result, per_strategy_diag = self._evaluate_single(
                                 item, code, tradable_bars(clean), job, indicators=indicators
                             )
                             outcome.status = "signal" if result else "no_signal"
@@ -353,12 +381,25 @@ class Executor:
                 results.outcomes.append(outcome)
                 if result:
                     results.append(result)
+                if per_strategy_diag is not None and outcome.status in ("signal", "no_signal"):
+                    stock_name = code.name or getattr(item, "name", "") or ""
+                    for sname, sdiag in per_strategy_diag.items():
+                        if sname in collectors:
+                            collectors[sname].record(
+                                code.standard,
+                                stock_name,
+                                bool(sdiag.get("matched")),
+                                sdiag.get("steps"),
+                            )
                 # Temporary data failures and stale/short history remain retryable.
                 if checkpoint and outcome.status in ("signal", "no_signal"):
+                    stats_payload = {"outcome": asdict(outcome)}
+                    if per_strategy_diag is not None:
+                        stats_payload["diagnostics"] = per_strategy_diag
                     checkpoint.mark_done(
                         task_key,
                         code.standard,
-                        stats={"outcome": asdict(outcome)},
+                        stats=stats_payload,
                         result=result.to_dict() if result else None,
                     )
                 completed += 1
@@ -369,7 +410,11 @@ class Executor:
                     "info" if outcome.status in ("signal", "no_signal") else "warning",
                 )
         check_cancelled()
+        if collectors:
+            results.diagnostics = [c.to_dict() for c in collectors.values()]
         self.storage.save_results(job.result_path("results"), results)
         self.storage.save_coverage(job.result_path("coverage"), results)
         logger.info("Task %s: %s", job.name, results.summary)
+        if results.diagnostics:
+            logger.info("%s", format_funnel_log(results.diagnostics))
         return results

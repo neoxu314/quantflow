@@ -44,3 +44,31 @@ class DualLineBearZoneSell(SellStrategy):
         )
         
         return df
+
+    def get_diagnostic_steps(self, df: pd.DataFrame) -> List[dict]:
+        if df.empty:
+            return []
+        if "is_bear_zone" not in df.columns:
+            df = IndicatorFactory.create("DualLine").calculate(df)
+        curr_bear = bool(pd.notna(df["is_bear_zone"].iloc[-1]) and df["is_bear_zone"].iloc[-1])
+        if len(df) >= 2:
+            prev_val = df["is_bear_zone"].iloc[-2]
+            prev_not_bear = bool(pd.notna(prev_val) and not bool(prev_val))
+            prev_detail = f"prev_bear={bool(prev_val) if pd.notna(prev_val) else 'NaN'}"
+        else:
+            prev_not_bear = False
+            prev_detail = "insufficient_bars"
+        return [
+            {
+                "id": "in_bear_zone",
+                "label": "当日处于空头区",
+                "passed": curr_bear,
+                "detail": f"is_bear_zone={curr_bear}",
+            },
+            {
+                "id": "prev_not_bear",
+                "label": "前日非空头区 (首次转空)",
+                "passed": prev_not_bear,
+                "detail": prev_detail,
+            },
+        ]

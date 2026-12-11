@@ -1,11 +1,90 @@
 """日K-多头区间超卖策略。"""
 
-import pandas as pd
+import math
 from typing import List
 
-from quantflow.strategies.base import BuyStrategy, Condition
-from quantflow.indicators.factory import IndicatorFactory
+import pandas as pd
+
 from quantflow.indicators.base import IndicatorBase
+from quantflow.indicators.factory import IndicatorFactory
+from quantflow.strategies.base import BuyStrategy, Condition
+
+
+def _fmt_num(val: object, digits: int = 2, signed: bool = False) -> str:
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return "-"
+    if not math.isfinite(num):
+        return "-"
+    spec = f"+.{digits}f" if signed else f".{digits}f"
+    return format(num, spec)
+
+
+def _base_oversold_steps(row: pd.Series) -> List[dict]:
+    short_val = row.get("short_trend_line")
+    long_val = row.get("long_short_line")
+    close_val = row.get("close")
+    j_val = row.get("J")
+    bull = bool(pd.notna(short_val) and pd.notna(long_val) and short_val > long_val)
+    support = bool(pd.notna(close_val) and pd.notna(long_val) and close_val >= long_val)
+    oversold = bool(pd.notna(j_val) and j_val < 20)
+    return [
+        {
+            "id": "bull_trend",
+            "label": "DualLine 多头排列 (short > long)",
+            "passed": bull,
+            "detail": f"short={_fmt_num(short_val)}, long={_fmt_num(long_val)}",
+        },
+        {
+            "id": "support_held",
+            "label": "支撑未破 (close ≥ long)",
+            "passed": support,
+            "detail": f"close={_fmt_num(close_val)}, long={_fmt_num(long_val)}",
+        },
+        {
+            "id": "oversold",
+            "label": "KDJ 超卖 (J < 20)",
+            "passed": oversold,
+            "detail": f"J={_fmt_num(j_val, 1)}",
+        },
+    ]
+
+
+def _macd_atr_step(row: pd.Series) -> dict:
+    macd_val = row.get("MACD")
+    prev_atr = row.get("macd_prev_atr")
+    thr = row.get("macd_atr_threshold")
+    passed = bool(pd.notna(row.get("is_macd_atr_oversold")) and row.get("is_macd_atr_oversold"))
+    ratio = (
+        float(macd_val) / float(prev_atr)
+        if pd.notna(macd_val) and pd.notna(prev_atr) and float(prev_atr) > 0
+        else math.nan
+    )
+    return {
+        "id": "macd_atr_deep",
+        "label": "MACDATR 深度负动量 (MACD < -k·ATR)",
+        "passed": passed,
+        "detail": f"MACD/ATR={_fmt_num(ratio, 3)} (thr={_fmt_num(thr, 4)})",
+    }
+
+
+def _trend_healthy_step(row: pd.Series) -> dict:
+    passed = bool(
+        pd.notna(row.get("is_dual_line_trend_healthy"))
+        and row.get("is_dual_line_trend_healthy")
+    )
+    ls = _fmt_num(row.get("long_short_slope_atr"), 2, signed=True)
+    ss = _fmt_num(row.get("short_trend_slope_atr"), 2, signed=True)
+    sp = _fmt_num(row.get("dual_line_spread_atr"), 2)
+    aged_raw = row.get("is_trend_aged")
+    aged = bool(pd.notna(aged_raw) and aged_raw)
+    return {
+        "id": "trend_healthy",
+        "label": "DualLineTrend 趋势健康",
+        "passed": passed,
+        "detail": f"LSlope={ls}, SSlope={ss}, Spread={sp}, aged={aged}",
+    }
 
 
 class DailyBullishOversoldBuy(BuyStrategy):
@@ -62,6 +141,15 @@ class DailyBullishOversoldBuy(BuyStrategy):
         )
 
         return df
+
+    def get_diagnostic_steps(self, df: pd.DataFrame) -> List[dict]:
+        if df.empty:
+            return []
+        if "short_trend_line" not in df.columns or "long_short_line" not in df.columns:
+            df = IndicatorFactory.create("DualLine").calculate(df)
+        if "J" not in df.columns:
+            df = IndicatorFactory.create("KDJ").calculate(df)
+        return _base_oversold_steps(df.iloc[-1])
 
 
 class DailyBullishOversoldMacdBuy(BuyStrategy):
@@ -126,6 +214,37 @@ class DailyBullishOversoldMacdBuy(BuyStrategy):
         )
 
         return df
+
+    def get_diagnostic_steps(self, df: pd.DataFrame) -> List[dict]:
+        if df.empty:
+            return []
+        if "short_trend_line" not in df.columns or "long_short_line" not in df.columns:
+            df = IndicatorFactory.create("DualLine").calculate(df)
+        if "J" not in df.columns:
+            df = IndicatorFactory.create("KDJ").calculate(df)
+        if "MACD" not in df.columns:
+            df = IndicatorFactory.create("MACD").calculate(df)
+        if (
+            "is_macd_deep_oversold" not in df.columns
+            or "macd_depth_threshold" not in df.columns
+        ):
+            df = IndicatorFactory.create("MACDDepth").calculate(df)
+        row = df.iloc[-1]
+        macd_deep = bool(
+            pd.notna(row.get("is_macd_deep_oversold")) and row.get("is_macd_deep_oversold")
+        )
+        return [
+            *_base_oversold_steps(row),
+            {
+                "id": "macd_deep",
+                "label": "MACDDepth 深度负动量",
+                "passed": macd_deep,
+                "detail": (
+                    f"MACD={_fmt_num(row.get('MACD'), 4)}, "
+                    f"thr={_fmt_num(row.get('macd_depth_threshold'), 4)}"
+                ),
+            },
+        ]
 
 
 def _format_slope_suffix(row: pd.Series) -> str:
@@ -208,6 +327,30 @@ class DailyBullishOversoldMacdAtrBuy(BuyStrategy):
         )
 
         return df
+
+    def get_diagnostic_steps(self, df: pd.DataFrame) -> List[dict]:
+        if df.empty:
+            return []
+        if "short_trend_line" not in df.columns or "long_short_line" not in df.columns:
+            df = IndicatorFactory.create("DualLine").calculate(df)
+        if "J" not in df.columns:
+            df = IndicatorFactory.create("KDJ").calculate(df)
+        if "MACD" not in df.columns:
+            df = IndicatorFactory.create("MACD").calculate(df)
+        if (
+            "is_macd_atr_oversold" not in df.columns
+            or "macd_atr_threshold" not in df.columns
+            or "macd_prev_atr" not in df.columns
+        ):
+            df = IndicatorFactory.create("MACDATR").calculate(df)
+        if "is_dual_line_trend_healthy" not in df.columns:
+            df = IndicatorFactory.create("DualLineTrend").calculate(df)
+        row = df.iloc[-1]
+        return [
+            *_base_oversold_steps(row),
+            _macd_atr_step(row),
+            _trend_healthy_step(row),
+        ]
 
 
 class DailyBullishOversoldMacdAtrCnBuy(BuyStrategy):
@@ -293,3 +436,51 @@ class DailyBullishOversoldMacdAtrCnBuy(BuyStrategy):
         )
 
         return df
+
+    def get_diagnostic_steps(self, df: pd.DataFrame) -> List[dict]:
+        if df.empty:
+            return []
+        if "short_trend_line" not in df.columns or "long_short_line" not in df.columns:
+            df = IndicatorFactory.create("DualLine").calculate(df)
+        if "J" not in df.columns:
+            df = IndicatorFactory.create("KDJ").calculate(df)
+        if "MACD" not in df.columns:
+            df = IndicatorFactory.create("MACD").calculate(df)
+        if (
+            "is_macd_atr_oversold" not in df.columns
+            or "macd_atr_threshold" not in df.columns
+            or "macd_prev_atr" not in df.columns
+        ):
+            df = IndicatorFactory.create("MACDATR").calculate(df)
+        if "is_dual_line_trend_healthy" not in df.columns:
+            df = IndicatorFactory.create("DualLineTrend").calculate(df)
+        if "in_distribution_cooldown" not in df.columns:
+            df = IndicatorFactory.create("Distribution").calculate(df)
+        row = df.iloc[-1]
+        in_cooldown = bool(
+            pd.notna(row.get("in_distribution_cooldown"))
+            and row.get("in_distribution_cooldown")
+        )
+        tags = [
+            tag
+            for col, tag in (
+                ("dist_s1", "S1"),
+                ("dist_s2", "S2"),
+                ("dist_s3", "S3"),
+                ("dist_s4", "S4"),
+                ("dist_s5", "S5"),
+            )
+            if pd.notna(row.get(col)) and bool(row.get(col))
+        ]
+        detail = f"cooldown={in_cooldown}" + (f" ({','.join(tags)})" if tags else "")
+        return [
+            *_base_oversold_steps(row),
+            _macd_atr_step(row),
+            _trend_healthy_step(row),
+            {
+                "id": "not_in_cooldown",
+                "label": "Distribution 非出货冷却期",
+                "passed": not in_cooldown,
+                "detail": detail,
+            },
+        ]

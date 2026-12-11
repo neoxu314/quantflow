@@ -54,3 +54,28 @@ class MainForceDistributionCnSell(SellStrategy):
 
         df["signal_reason"] = df.apply(_reason, axis=1)
         return df
+
+    def get_diagnostic_steps(self, df: pd.DataFrame) -> List[dict]:
+        if df.empty:
+            return []
+        required_cols = {"is_distribution_signal", *(col for col, _ in _PATTERN_COLUMNS)}
+        if not required_cols.issubset(df.columns):
+            df = IndicatorFactory.create("Distribution").calculate(df)
+        row = df.iloc[-1]
+        triggered = bool(
+            pd.notna(row.get("is_distribution_signal"))
+            and row.get("is_distribution_signal")
+        )
+        tags = [
+            label
+            for col, label in _PATTERN_COLUMNS
+            if pd.notna(row.get(col)) and bool(row.get(col))
+        ]
+        return [
+            {
+                "id": "is_distribution_signal",
+                "label": "主力出货信号 (S1~S5)",
+                "passed": triggered,
+                "detail": ", ".join(tags) if tags else "none",
+            }
+        ]

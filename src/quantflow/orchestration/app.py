@@ -176,6 +176,13 @@ class Orchestrator:
                     for cfg, _, _, job, _ in prepared if job is not None
                 },
             )
+            task_diagnostics = {
+                name: results.diagnostics
+                for name, results, _, _ in tasks
+                if getattr(results, "diagnostics", None)
+            }
+            if task_diagnostics:
+                summary["task_diagnostics"] = task_diagnostics
             if unreadable_watchlists:
                 summary["enumerated_coverage"] = summary["coverage"] if summary["total"] else None
                 summary["coverage"] = None

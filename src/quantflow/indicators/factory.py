@@ -57,6 +57,42 @@ class IndicatorFactory:
             _run_config.reset(token)
 
     @staticmethod
+    @contextmanager
+    def override(param_overrides: Dict[str, Dict[str, Any]] | None = None):
+        """Temporarily override indicator parameters within the current context."""
+        base = deepcopy(IndicatorFactory._load_config())
+        if param_overrides:
+            for ind_name, overrides in param_overrides.items():
+                if not isinstance(overrides, dict):
+                    raise ValueError(
+                        f"Indicator override for '{ind_name}' must be a parameter mapping"
+                    )
+                existing = base.get(ind_name)
+                if isinstance(existing, dict):
+                    merged = dict(existing.get("params") or {})
+                    merged.update(deepcopy(overrides))
+                    entry = dict(existing)
+                    entry.setdefault("enabled", True)
+                    entry["params"] = merged
+                    base[ind_name] = entry
+                else:
+                    base[ind_name] = {"enabled": True, "params": deepcopy(overrides)}
+        token = _run_config.set(base)
+        try:
+            yield
+        finally:
+            _run_config.reset(token)
+
+    @staticmethod
+    def validate_overrides(
+        indicator_names: list[str] | tuple[str, ...] | set[str],
+        param_overrides: Dict[str, Dict[str, Any]] | None = None,
+    ) -> list[Any]:
+        """Instantiate indicators under `param_overrides` to validate parameter values."""
+        with IndicatorFactory.override(param_overrides):
+            return [IndicatorFactory.create(name) for name in indicator_names]
+
+    @staticmethod
     def _get_class_by_name(name: str):
         if name in IndicatorFactory._class_map:
             return IndicatorFactory._class_map[name]

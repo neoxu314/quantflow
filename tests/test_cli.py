@@ -115,7 +115,81 @@ class TestCLICommandRouting:
         )
         assert "Usage:" in result.stdout
         assert result.returncode == 2
-        assert "stock_scan|watchlist_run|task_run|web" in result.stdout
+        assert "stock_scan|watchlist_run|task_run|diagnose|replay|web" in result.stdout
+
+
+class TestCLIDiagnoseAndReplay:
+    """Test diagnose and replay CLI subcommands."""
+
+    def test_diagnose_and_replay_cli(self, monkeypatch, tmp_path, capsys):
+        from quantflow.artifacts import atomic_json, create_run_directory, finish_manifest
+        from quantflow.cli import diagnose, replay
+        from quantflow.data import StockCode
+        from quantflow.data.trading_calendar import CALENDARS, session_schedule
+        from quantflow.execution.executor import Executor
+        from quantflow.execution.job import ExecutionJob
+        from quantflow.execution.watchlist import Watchlist, WatchlistItem
+        from quantflow.orchestration.registry import get_strategy_class
+        from quantflow.reports.markdown import MarkdownReporter
+        import pandas as pd
+
+        cal = CALENDARS["SH"]
+        dates = session_schedule(cal, 2025).index.union(session_schedule(cal, 2026).index)
+        dates = dates[dates <= pd.Timestamp("2026-11-18")][-160:]
+        closes = [100.0 + i * 0.45 for i in range(155)]
+        peak = closes[-1]
+        closes += [peak - 0.5, peak - 1.2, peak - 2.0, peak - 2.6, peak - 3.0]
+        df = pd.DataFrame({
+            "date": dates,
+            "open": [c + 0.2 for c in closes],
+            "high": [c + 1.4 for c in closes],
+            "low": [c - 1.4 for c in closes],
+            "close": closes,
+            "volume": [100_000.0] * 160,
+        })
+
+        run_dir = create_run_directory(tmp_path / "base", config={"strategies": ["daily_bull_oversold_macd_atr_cn"]})
+        executor = Executor()
+        monkeypatch.setattr(executor.factory, "has_batch_support", lambda *a: False)
+        monkeypatch.setattr(executor.factory, "fetch_ohlcv", lambda *a, **kw: (df.copy(), "fixture"))
+        items = [WatchlistItem(StockCode.from_standard("600001.SH", name="Test"))]
+        strats = [get_strategy_class("daily_bull_oversold_macd_atr_cn")()]
+        job = ExecutionJob("cli-wl", items, strats, str(run_dir), as_of="2026-11-18T14:00:00+00:00")
+        results = executor.execute(job)
+        rep = MarkdownReporter().generate("cli-wl", strats, results, Watchlist("wl", items), str(run_dir), "2026-11-18")
+        atomic_json(run_dir / "Run_Summary.json", results.summary)
+        finish_manifest(run_dir, results.summary["status"], run_result={"report": Path(rep).name, "signal_count": len(results)})
+
+        # diagnose --json with --param
+        sys.argv = [
+            "quantflow-diagnose",
+            "--run",
+            str(run_dir),
+            "--param",
+            "MACDATR.threshold_k=0.01",
+            "--json",
+        ]
+        assert diagnose() == 0
+        out = json.loads(capsys.readouterr().out)
+        assert out["simulated"]["signal_count"] == 1
+
+        # replay
+        replay_out = tmp_path / "replay_out"
+        sys.argv = [
+            "quantflow-replay",
+            "--from",
+            str(run_dir),
+            "--output",
+            str(replay_out),
+            "--param",
+            "MACDATR.threshold_k=0.01",
+        ]
+        assert replay() == 0
+        replayed_dirs = list((replay_out / "runs").iterdir())
+        assert len(replayed_dirs) == 1
+        rsum = json.loads((replayed_dirs[0] / "Run_Summary.json").read_text())
+        assert rsum["replayed_from"] == run_dir.name
+        assert rsum["signal"] == 1
 
 
 class TestCLIIndicatorParsing:

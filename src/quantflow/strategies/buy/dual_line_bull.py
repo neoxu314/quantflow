@@ -1,11 +1,21 @@
 """日K-多头中部区间买入策略。"""
 
-import pandas as pd
+import math
 from typing import List
 
-from quantflow.strategies.base import BuyStrategy, Condition
-from quantflow.indicators.factory import IndicatorFactory
+import pandas as pd
+
 from quantflow.indicators.base import IndicatorBase
+from quantflow.indicators.factory import IndicatorFactory
+from quantflow.strategies.base import BuyStrategy, Condition
+
+
+def _fmt(val: object, digits: int = 2) -> str:
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return "-"
+    return f"{num:.{digits}f}" if math.isfinite(num) else "-"
 
 
 class DailyBullishMidRangeBuy(BuyStrategy):
@@ -56,3 +66,36 @@ class DailyBullishMidRangeBuy(BuyStrategy):
         )
 
         return df
+
+    def get_diagnostic_steps(self, df: pd.DataFrame) -> List[dict]:
+        if df.empty:
+            return []
+        if "short_trend_line" not in df.columns or "long_short_line" not in df.columns:
+            df = IndicatorFactory.create("DualLine").calculate(df)
+        row = df.iloc[-1]
+        short_val = row.get("short_trend_line")
+        long_val = row.get("long_short_line")
+        close_val = row.get("close")
+        bull = bool(pd.notna(short_val) and pd.notna(long_val) and short_val > long_val)
+        above_long = bool(pd.notna(close_val) and pd.notna(long_val) and close_val >= long_val)
+        below_short = bool(pd.notna(close_val) and pd.notna(short_val) and close_val <= short_val)
+        return [
+            {
+                "id": "bull_trend",
+                "label": "DualLine 多头排列 (short > long)",
+                "passed": bull,
+                "detail": f"short={_fmt(short_val)}, long={_fmt(long_val)}",
+            },
+            {
+                "id": "above_long",
+                "label": "收盘价 ≥ 多空线",
+                "passed": above_long,
+                "detail": f"close={_fmt(close_val)}, long={_fmt(long_val)}",
+            },
+            {
+                "id": "below_short",
+                "label": "收盘价 ≤ 短期趋势线",
+                "passed": below_short,
+                "detail": f"close={_fmt(close_val)}, short={_fmt(short_val)}",
+            },
+        ]

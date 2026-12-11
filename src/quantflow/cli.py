@@ -123,6 +123,176 @@ def task_run():
         return 1
 
 
+def _print_diagnostics_report(payload: dict, *, simulated: bool) -> None:
+    from quantflow.execution.diagnostics import format_funnel_log
+
+    print(
+        f"Run: {payload['source_run_id']} ({payload['run_type']}) | "
+        f"Task: {payload['task_name']} | As-of: {payload.get('as_of') or '-'} | "
+        f"Adjust: {payload.get('adjust') or '-'}"
+    )
+    if simulated:
+        base = payload["baseline"]
+        sim = payload["simulated"]
+        delta = sim["signal_count"] - base["signal_count"]
+        sign = "+" if delta > 0 else ""
+        print(
+            f"[READ-ONLY SIMULATION] Signals: {base['signal_count']} -> {sim['signal_count']} "
+            f"({sign}{delta}) in {sim['duration_ms']}ms"
+        )
+        print(f"Strategies: {', '.join(sim['strategies'])}")
+        if sim["changed_params"]:
+            changes = [
+                f"{ind}.{k}: {diff['from']} -> {diff['to']}"
+                for ind, params in sim["changed_params"].items()
+                for k, diff in params.items()
+            ]
+            print(f"Changed params: {', '.join(changes)}")
+        print(format_funnel_log(sim["diagnostics"]))
+        if sim["signals"]:
+            print("Matched signals:")
+            for item in sim["signals"]:
+                reasons = "; ".join(item.get("reasons") or [])
+                print(f"  - {item['code']} {item.get('name', '')}: {reasons}")
+    else:
+        print(f"Strategies: {', '.join(payload['strategies'])}")
+        print(format_funnel_log(payload["diagnostics"]))
+
+
+def diagnose():
+    import json
+
+    from quantflow.execution.replay import (
+        get_run_diagnostics,
+        parse_param_overrides,
+        simulate_run,
+    )
+
+    parser = argparse.ArgumentParser(
+        description=(
+            "Inspect filter funnel diagnostics or run a read-only parameter simulation "
+            "on saved snapshots"
+        )
+    )
+    parser.add_argument("--run", required=True, help="Path to an existing run directory")
+    parser.add_argument("--task", help="Task name (for multi-task runs)")
+    parser.add_argument("--strategies", help="Comma-separated strategy IDs for what-if simulation")
+    parser.add_argument(
+        "--param",
+        action="append",
+        default=[],
+        help="Indicator parameter override in Indicator.key=value format (repeatable)",
+    )
+    parser.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
+    args = parser.parse_args()
+    try:
+        strat_list = (
+            [s.strip() for s in args.strategies.split(",") if s.strip()]
+            if args.strategies is not None
+            else None
+        )
+        overrides = parse_param_overrides(args.param)
+        is_sim = strat_list is not None or bool(overrides)
+        if is_sim:
+            payload = simulate_run(
+                args.run,
+                task_name=args.task,
+                strategies=strat_list,
+                indicator_params=overrides,
+            )
+        else:
+            payload = get_run_diagnostics(args.run, task_name=args.task)
+        if args.as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            _print_diagnostics_report(payload, simulated=is_sim)
+        return 0
+    except Exception as exc:
+        logger.error("Diagnose failed: %s", exc)
+        return 1
+
+
+def replay():
+    from quantflow.execution.replay import (
+        load_run_descriptor,
+        parse_param_overrides,
+        replay_run_to_directory,
+        validate_replay_request,
+    )
+
+    parser = argparse.ArgumentParser(
+        description=(
+            "Replay an existing run offline from its verified snapshots "
+            "into a new run directory"
+        )
+    )
+    parser.add_argument(
+        "--from", dest="source_run", required=True, help="Path to source run directory"
+    )
+    parser.add_argument("--output", help="Base output directory for the new replayed run")
+    parser.add_argument("--task", help="Task name to apply strategy overrides to (for task runs)")
+    parser.add_argument("--strategies", help="Comma-separated strategy IDs")
+    parser.add_argument(
+        "--param",
+        action="append",
+        default=[],
+        help="Indicator parameter override in Indicator.key=value format (repeatable)",
+    )
+    args = parser.parse_args()
+    output = None
+    try:
+        strat_list = (
+            [s.strip() for s in args.strategies.split(",") if s.strip()]
+            if args.strategies is not None
+            else None
+        )
+        overrides = parse_param_overrides(args.param)
+        desc = load_run_descriptor(args.source_run)
+        validated = validate_replay_request(
+            args.source_run,
+            task_name=args.task,
+            strategies=strat_list,
+            indicator_params=overrides,
+            expected_run_id=desc.run_id,
+        )
+        source_resolved = Path(args.source_run).resolve()
+        default_base = (
+            source_resolved.parent.parent
+            if source_resolved.parent.name == "runs"
+            else PROJECT_ROOT / "output"
+        )
+        base = Path(args.output) if args.output else default_base
+        cfg = {
+            "replayed_from": validated["source_run_id"],
+            "replayed_from_path": str(source_resolved),
+            "replay_task": args.task,
+            "strategies": validated["effective_strategies"],
+            "indicator_overrides": overrides,
+        }
+        output = create_run_directory(base, config=cfg)
+        _log_run(output, "replay")
+        result = replay_run_to_directory(
+            source_resolved,
+            output,
+            task_name=args.task,
+            strategies=strat_list,
+            indicator_params=overrides,
+            expected_run_id=desc.run_id,
+        )
+        finish_manifest(output, result["status"], summary=result["summary"])
+        logger.info("%s; report: %s", result["summary"], result["report_path"])
+        return {"completed": 0, "partial": 2, "failed": 1}[result["status"]]
+    except (KeyboardInterrupt, ExecutionCancelled):
+        if output:
+            finish_manifest(output, "cancelled")
+        return 130
+    except Exception as exc:
+        if output:
+            finish_manifest(output, "failed", error=str(exc))
+        logger.error("Replay failed: %s", exc)
+        return 1
+
+
 def web():
     from quantflow.web.config import WebConfig
     from quantflow.web.server import start_server
@@ -145,10 +315,15 @@ if __name__ == "__main__":
         "monitor": watchlist_run,
         "task_run": task_run,
         "tasks": task_run,
+        "diagnose": diagnose,
+        "replay": replay,
         "web": web,
     }
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
-        print("Usage: python -m quantflow.cli <stock_scan|watchlist_run|task_run|web>")
+        print(
+            "Usage: python -m quantflow.cli "
+            "<stock_scan|watchlist_run|task_run|diagnose|replay|web>"
+        )
         raise SystemExit(2)
     command = sys.argv[1]
     sys.argv = sys.argv[1:]

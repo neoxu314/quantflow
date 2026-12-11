@@ -10,6 +10,10 @@ import {
     countMarkdownTasks,
     toggleMarkdownTask,
     buildStrategyNotesTemplate,
+    computeParamDiff,
+    parseParamInputValue,
+    formatDeltaBadge,
+    summarizeChangedParams,
 } from "@utils";
 
 it("renders report markup while preserving raw tags and entities as text", () => {
@@ -300,5 +304,43 @@ describe("run lifecycle states", () => {
     });
     it.each(["completed", "partial", "failed", "cancelled", "interrupted"])("finishes %s", status => {
         expect(isActiveRunStatus(status)).toBe(false);
+    });
+});
+
+describe("simulation parameter diff and parsing helpers", () => {
+    it("computes nested param diff across numbers, booleans, and arrays", () => {
+        const base = {
+            MACDATR: { atr_period: 14, threshold_k: 0.5 },
+            DualLine: { ma_periods: [14, 28, 57, 114] },
+            Distribution: { enable_s1: true },
+        };
+        const draft = {
+            MACDATR: { atr_period: 14, threshold_k: 0.3 },
+            DualLine: { ma_periods: [14, 28, 57, 114] },
+            Distribution: { enable_s1: false },
+        };
+        const diff = computeParamDiff(base, draft);
+        expect(diff).toEqual({
+            MACDATR: { threshold_k: { from: 0.5, to: 0.3 } },
+            Distribution: { enable_s1: { from: true, to: false } },
+        });
+        expect(summarizeChangedParams(diff)).toEqual([
+            "MACDATR.threshold_k: 0.5 → 0.3",
+            "Distribution.enable_s1: true → false",
+        ]);
+    });
+
+    it("parses scalar, boolean, and list inputs cleanly and rejects invalid input", () => {
+        expect(parseParamInputValue("0.25", 0.5)).toEqual({ ok: true, value: 0.25 });
+        expect(parseParamInputValue(false, true)).toEqual({ ok: true, value: false });
+        expect(parseParamInputValue("10, 20, 40", [14, 28, 57])).toEqual({ ok: true, value: [10, 20, 40] });
+        expect(parseParamInputValue("abc", 0.5).ok).toBe(false);
+        expect(parseParamInputValue("", [14, 28]).ok).toBe(false);
+    });
+
+    it("formats signal delta badges", () => {
+        expect(formatDeltaBadge(0, 5)).toBe("+5");
+        expect(formatDeltaBadge(3, 1)).toBe("-2");
+        expect(formatDeltaBadge(2, 2)).toBe("0");
     });
 });

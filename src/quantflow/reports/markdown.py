@@ -6,8 +6,9 @@ from typing import List, Any, Tuple
 from datetime import datetime
 
 from .base import Reporter
-from quantflow.execution.storage import ExecutionResultItem
 from quantflow.artifacts import atomic_text, safe_name
+from quantflow.execution.diagnostics import format_funnel_markdown
+from quantflow.execution.storage import ExecutionResultItem
 
 
 class MarkdownReporter(Reporter):
@@ -36,6 +37,8 @@ class MarkdownReporter(Reporter):
         )
         if summary.get("as_of"):
             lines.insert(1, f"- **Market data cutoff**: {summary['as_of']}")
+        if summary.get("replayed_from"):
+            lines.append(f"- **Replayed from run**: {summary['replayed_from']}")
         return lines
 
     def _get_stock_info(self, watchlist):
@@ -134,6 +137,10 @@ class MarkdownReporter(Reporter):
         if sell_items:
             lines.extend(self._render_signal_groups(sell_items, "sell", stock_map))
 
+        diagnostics = getattr(results, "diagnostics", None)
+        if diagnostics:
+            lines.extend(format_funnel_markdown(diagnostics))
+
         lines.append("\n## ⚠️ Data Availability")
         for outcome in getattr(results, "outcomes", []):
             if outcome.status not in ("signal", "no_signal"):
@@ -199,6 +206,10 @@ class MarkdownReporter(Reporter):
 
             if sell_items:
                 lines.extend(self._render_signal_groups(sell_items, "sell", stock_map))
+
+            diagnostics = getattr(results, "diagnostics", None)
+            if diagnostics:
+                lines.extend(format_funnel_markdown(diagnostics))
 
         os.makedirs(output_dir, exist_ok=True)
         file_path = os.path.join(output_dir, "Daily_Report.md")

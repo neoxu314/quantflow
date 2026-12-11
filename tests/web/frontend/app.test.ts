@@ -445,4 +445,203 @@ describe("Watchlists grouping, readonly index mode and refresh controls", () => 
         await vi.advanceTimersByTimeAsync(0);
         expect(element("#toast-message").textContent).toContain("全部 7 个指数成分股已更新到最新");
     });
+
+    it("loads funnel diagnostics, runs read-only simulation, toggles baseline, and triggers replay", async () => {
+        const wlRun = {
+            id: "wl-run-1",
+            name: "zhongzheng_1000 Monitor",
+            run_type: "watchlist_run",
+            status: "completed",
+            created_at: "2026-12-10T09:53:47Z",
+            signal_count: 0,
+            config: {
+                watchlist: "watchlists/zhongzheng_1000.yaml",
+                strategies: ["daily_bull_oversold_macd_atr_cn"],
+            },
+        };
+        const replayRun = {
+            ...wlRun,
+            id: "wl-run-2",
+            name: "zhongzheng_1000 Monitor (replay)",
+            signal_count: 3,
+            config: {
+                ...wlRun.config,
+                replayed_from: "wl-run-1",
+                indicator_overrides: { MACDATR: { threshold_k: 0.3 } },
+            },
+        };
+        runs = [wlRun];
+        routes.set("GET /api/library/strategies", {
+            strategies: [
+                {
+                    id: "daily_bull_oversold_macd_atr_cn",
+                    name: "DailyBullishOversoldMacdAtrCN",
+                    type: "buy",
+                    description: "",
+                    min_lookback_days: 120,
+                    required_indicators: ["DualLine", "KDJ", "MACD", "MACDATR", "DualLineTrend", "Distribution"],
+                },
+            ],
+        });
+        routes.set("GET /api/runs/wl-run-1", { run: wlRun });
+        routes.set("GET /api/runs/wl-run-1/logs?tail=500", { exists: true, content: "[Funnel] ..." });
+        routes.set("GET /api/runs/wl-run-1/files", { files: [] });
+        routes.set("GET /api/runs/wl-run-1/report", { report: "# Report" });
+        routes.set("GET /api/runs/wl-run-1/diagnostics", {
+            supported: true,
+            source_run_id: "wl-run-1",
+            run_type: "watchlist_run",
+            task_name: "web-中证1000_Components",
+            available_tasks: ["web-中证1000_Components"],
+            as_of: "2026-12-10T09:53:47Z",
+            adjust: "qfq",
+            strategies: ["daily_bull_oversold_macd_atr_cn"],
+            indicator_params: {
+                MACDATR: { atr_period: 14, threshold_k: 0.5 },
+            },
+            summary: { signal: 0, analyzed: 978, total: 1000 },
+            diagnostics: [
+                {
+                    strategy: "DailyBullishOversoldMacdAtrCN",
+                    strategy_id: "daily_bull_oversold_macd_atr_cn",
+                    signal_type: "buy",
+                    analyzed: 978,
+                    matched: 0,
+                    steps: [
+                        {
+                            id: "macd_atr_deep",
+                            label: "MACDATR 深度负动量",
+                            sequential_passed: 0,
+                            sequential_dropped: 6,
+                            independent_passed: 1,
+                            independent_rate: 0.001,
+                            leave_one_out_signals: 5,
+                            leave_one_out_gain: 5,
+                        },
+                    ],
+                    near_misses: [
+                        {
+                            code: "301101.SZ",
+                            name: "明月镜片",
+                            failed_step_id: "macd_atr_deep",
+                            failed_step_label: "MACDATR 深度负动量",
+                            failed_detail: "MACD/ATR=-0.362",
+                        },
+                    ],
+                    near_miss_total: 1,
+                },
+            ],
+        });
+        routes.set("POST /api/runs/wl-run-1/simulate", {
+            ok: true,
+            source_run_id: "wl-run-1",
+            task_name: "web-中证1000_Components",
+            available_tasks: ["web-中证1000_Components"],
+            as_of: "2026-12-10T09:53:47Z",
+            adjust: "qfq",
+            baseline: {
+                strategies: ["daily_bull_oversold_macd_atr_cn"],
+                indicator_params: { MACDATR: { atr_period: 14, threshold_k: 0.5 } },
+                signal_count: 0,
+                analyzed: 978,
+                total: 1000,
+                diagnostics: [],
+            },
+            simulated: {
+                strategies: ["daily_bull_oversold_macd_atr_cn"],
+                indicator_params: { MACDATR: { atr_period: 14, threshold_k: 0.3 } },
+                changed_params: { MACDATR: { threshold_k: { from: 0.5, to: 0.3 } } },
+                signal_count: 1,
+                buy_signal_count: 1,
+                sell_signal_count: 0,
+                summary: { signal: 1, analyzed: 978, total: 1000 },
+                diagnostics: [
+                    {
+                        strategy: "DailyBullishOversoldMacdAtrCN",
+                        strategy_id: "daily_bull_oversold_macd_atr_cn",
+                        signal_type: "buy",
+                        analyzed: 978,
+                        matched: 1,
+                        steps: [
+                            {
+                                id: "macd_atr_deep",
+                                label: "MACDATR 深度负动量",
+                                sequential_passed: 1,
+                                sequential_dropped: 5,
+                                independent_passed: 13,
+                                independent_rate: 0.013,
+                                leave_one_out_signals: 5,
+                                leave_one_out_gain: 4,
+                            },
+                        ],
+                        near_misses: [],
+                        near_miss_total: 0,
+                    },
+                ],
+                signals: [
+                    {
+                        code: "301101.SZ",
+                        name: "明月镜片",
+                        price: 42.5,
+                        matched_buy_strategies: ["DailyBullishOversoldMacdAtrCN"],
+                        matched_sell_strategies: [],
+                        reasons: ["Oversold J=-0.7"],
+                    },
+                ],
+                duration_ms: 420,
+            },
+        });
+        routes.set("POST /api/runs/wl-run-1/replay", {
+            ok: true,
+            run_id: "wl-run-2",
+            replayed_from: "wl-run-1",
+            status: "active",
+        });
+        routes.set("GET /api/runs/wl-run-2", { run: replayRun });
+        routes.set("GET /api/runs/wl-run-2/logs?tail=500", { exists: false, content: "" });
+        routes.set("GET /api/runs/wl-run-2/files", { files: [] });
+        routes.set("GET /api/runs/wl-run-2/report", { report: "# Replayed" });
+
+        await renderApp();
+
+        // Diagnostics is NOT fetched when viewing Config tab
+        element('[data-run-id="wl-run-1"]').click();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(fetchApi.mock.calls.some(([url]) => String(url).includes("/diagnostics"))).toBe(false);
+        expect(element("#run-subtab-diagnostics").classList.contains("hidden")).toBe(false);
+
+        // Switch to Funnel & Simulate tab
+        element("#run-subtab-diagnostics").click();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(element("#runtab-diagnostics").textContent).toContain("MACDATR 深度负动量");
+        expect(element("#runtab-diagnostics").textContent).toContain("明月镜片");
+
+        // Edit MACDATR.threshold_k and run read-only simulation
+        const kInput = element<HTMLInputElement>('.sim-param-input[data-ind="MACDATR"][data-param="threshold_k"]');
+        kInput.value = "0.3";
+        kInput.dispatchEvent(new Event("input", { bubbles: true }));
+        element("#btn-run-simulate").click();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(element("#runtab-diagnostics").textContent).toContain("只读试算预览（未修改原 Run）");
+        expect(element("#runtab-diagnostics").textContent).toContain("0 → 1 (+1)");
+        expect(element("#runtab-diagnostics").textContent).toContain("试算命中股票 (1)");
+        expect(element(".sim-trial-chip").textContent).toContain("试算 #1");
+
+        // Toggle back to original result view
+        element("#btn-view-baseline").click();
+        expect(element("#runtab-diagnostics").textContent).toContain("原始运行结果");
+
+        // Trigger Replay to create a new run
+        runs = [replayRun, wlRun];
+        element("#btn-replay-run").click();
+        await vi.advanceTimersByTimeAsync(0);
+        const replayCall = fetchApi.mock.calls.find(([url, opts]) => url === "/api/runs/wl-run-1/replay" && opts?.method === "POST");
+        expect(replayCall).toBeTruthy();
+        expect(JSON.parse(replayCall![1].body)).toMatchObject({
+            strategies: ["daily_bull_oversold_macd_atr_cn"],
+            indicator_params: { MACDATR: { threshold_k: 0.3 } },
+        });
+        expect(element("#runtab-config").textContent).toContain("wl-run-1");
+    });
 });

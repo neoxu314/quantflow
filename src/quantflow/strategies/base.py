@@ -44,6 +44,13 @@ class StrategyBase(ABC):
     @abstractmethod
     def generate_signals(self, df: pd.DataFrame) -> pd.DataFrame:
         pass
+
+    def get_diagnostic_steps(self, df: pd.DataFrame) -> List[dict]:
+        """Evaluate ordered filter conditions on the latest bar of `df`.
+
+        Returns a list of ``{"id": str, "label": str, "passed": bool, "detail": str}``.
+        """
+        return []
     
     def get_required_indicators(self) -> List[IndicatorBase]:
         return []

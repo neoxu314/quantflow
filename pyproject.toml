@@ -44,6 +44,8 @@ viz = [
 quantflow-scan = "quantflow.cli:scan"
 quantflow-monitor = "quantflow.cli:monitor"
 quantflow-tasks = "quantflow.cli:task_run"
+quantflow-diagnose = "quantflow.cli:diagnose"
+quantflow-replay = "quantflow.cli:replay"
 quantflow-web = "quantflow.cli:web"
 
 [tool.setuptools.packages.find]

@@ -134,13 +134,18 @@ class RunEngine:
                     current = self._history.get_run(run_id)
                     self._history.update_status(run_id, current.status, **fields)
                 checkpoint = None
-                if run.run_type in ("watchlist_run", "task_run"):
+                if (
+                    run.run_type in ("watchlist_run", "task_run")
+                    and not run.config.get("replayed_from")
+                ):
                     from quantflow.execution.checkpoint import Checkpoint
 
                     checkpoint = Checkpoint.load_or_create(run_id, dict(run.config))
                 self._checkpoints[run_id] = checkpoint
                 check_cancelled()
-                if run.run_type == "stock_scan":
+                if run.config.get("replayed_from"):
+                    status, result = self._exec_replay_run(run_id, run, flag)
+                elif run.run_type == "stock_scan":
                     status, result = self._exec_stock_scan(run_id, run, flag)
                 elif run.run_type == "watchlist_run":
                     status, result = self._exec_watchlist_run(run_id, run, flag, checkpoint)
@@ -303,6 +308,39 @@ class RunEngine:
             count = orch.run()
             check_cancelled()
             return self._scan_result(orch.last_summary, count, orch.report_path)
+
+    def _exec_replay_run(self, run_id, run, flag):
+        from quantflow.execution.replay import replay_run_to_directory
+
+        with cancellation_scope(flag):
+            output = self._output(run_id, run)
+            cfg = run.config or {}
+            source_id = cfg["replayed_from"]
+            source_path = cfg.get("replayed_from_path")
+            if not source_path:
+                src_run = self._history.get_run(source_id)
+                source_path = src_run.output_path if src_run else None
+            if not source_path:
+                raise ValueError(f"Source run path missing for replay of {source_id}")
+            strategies = (
+                cfg.get("strategies")
+                if run.run_type == "watchlist_run"
+                else cfg.get("replay_strategies")
+            )
+            result = replay_run_to_directory(
+                source_path,
+                output,
+                task_name=cfg.get("replay_task"),
+                strategies=strategies,
+                indicator_params=cfg.get("indicator_overrides"),
+                expected_run_id=source_id,
+                on_progress=self._progress_cb(run_id, flag),
+                enforce_current_adjust=False,
+            )
+            check_cancelled()
+            return self._scan_result(
+                result["summary"], result["signal_count"], result["report_path"]
+            )
 
     @staticmethod
     def _scan_result(summary, count, path):

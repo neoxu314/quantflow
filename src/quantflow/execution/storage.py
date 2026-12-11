@@ -32,10 +32,12 @@ class StockOutcome:
 class ScanResults(list):
     """A list-compatible signal collection with explicit per-stock coverage."""
 
-    def __init__(self, items=(), outcomes=(), *, as_of=None):
+    def __init__(self, items=(), outcomes=(), *, as_of=None, diagnostics=(), replayed_from=None):
         super().__init__(items)
         self.outcomes = list(outcomes)
         self.as_of = as_of
+        self.diagnostics = list(diagnostics)
+        self.replayed_from = replayed_from
 
     @property
     def summary(self):
@@ -70,6 +72,10 @@ class ScanResults(list):
             result["calendar_warnings"] = calendar_warnings
         if self.as_of is not None:
             result["as_of"] = self.as_of
+        if self.replayed_from is not None:
+            result["replayed_from"] = self.replayed_from
+        if self.diagnostics:
+            result["diagnostics"] = self.diagnostics
         return result
 
 

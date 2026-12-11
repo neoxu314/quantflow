@@ -9,7 +9,7 @@ from pathlib import Path
 from queue import Empty
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
 logger = logging.getLogger(__name__)
@@ -247,6 +247,147 @@ def resume_run(run_id: str):
             raise HTTPException(status_code=status, detail=str(exc)) from exc
     return {"ok": True, "run_id": new_id, "resumed_from": run_id,
             "status": "active" if became_active else "queued"}
+
+
+@router.get("/{run_id}/diagnostics")
+def get_diagnostics(run_id: str, task: Optional[str] = None):
+    """Return filter funnel diagnostics for a finished watchlist or task run."""
+    from quantflow.execution.replay import ReplayValidationError, get_run_diagnostics
+
+    run = _get_engine()._history.get_run(run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Not found")
+    if run.run_type == "stock_scan":
+        return {
+            "supported": False,
+            "reason": "Stock scan runs do not have strategy filter funnels.",
+        }
+    if run.status in ("queued", "running", "cancelling"):
+        return {
+            "supported": False,
+            "reason": "Diagnostics are available after the run finishes.",
+        }
+    if not run.output_path or not Path(run.output_path).is_dir():
+        return {"supported": False, "reason": "Run output directory not found."}
+    try:
+        payload = get_run_diagnostics(
+            run.output_path, task_name=task, expected_run_id=run.id
+        )
+    except ReplayValidationError as exc:
+        return {"supported": False, "reason": str(exc)}
+    return {"supported": True, **payload}
+
+
+@router.post("/{run_id}/simulate")
+def simulate_existing_run(run_id: str, body: dict = Body(default_factory=dict)):
+    """Run a read-only parameter/strategy simulation on verified saved snapshots."""
+    from quantflow.execution.replay import ReplayValidationError, simulate_run
+
+    run = _get_engine()._history.get_run(run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Not found")
+    if run.run_type not in ("watchlist_run", "task_run"):
+        raise HTTPException(
+            status_code=400, detail=f"Run type '{run.run_type}' does not support simulation"
+        )
+    if run.status in ("queued", "running", "cancelling"):
+        raise HTTPException(
+            status_code=409, detail="Wait for the run to finish before simulating"
+        )
+    if not run.output_path or not Path(run.output_path).is_dir():
+        raise HTTPException(status_code=400, detail="Run output directory not found")
+
+    task = body.get("task")
+    strategies = body.get("strategies")
+    if strategies is not None and not isinstance(strategies, list):
+        raise HTTPException(status_code=400, detail="strategies must be a list of strategy IDs")
+    indicator_params = body.get("indicator_params")
+    try:
+        payload = simulate_run(
+            run.output_path,
+            task_name=task,
+            strategies=[str(s) for s in strategies] if strategies is not None else None,
+            indicator_params=indicator_params,
+            expected_run_id=run.id,
+        )
+    except (ReplayValidationError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, **payload}
+
+
+@router.post("/{run_id}/replay")
+def replay_existing_run(run_id: str, body: Optional[dict] = Body(default=None)):
+    """Create a new independent run replayed offline from verified snapshots."""
+    from quantflow.execution.replay import ReplayValidationError, validate_replay_request
+    from quantflow.web.engine.run_queue import QueueFullError
+
+    payload = body or {}
+    engine = _get_engine()
+    with engine._state_lock:
+        original = engine._history.get_run(run_id)
+        if not original:
+            raise HTTPException(status_code=404, detail="Not found")
+        if original.run_type not in ("watchlist_run", "task_run"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Run type '{original.run_type}' does not support replay",
+            )
+        if original.status in ("queued", "running", "cancelling"):
+            raise HTTPException(
+                status_code=409, detail="Wait for the run to finish before replaying"
+            )
+        if not original.output_path or not Path(original.output_path).is_dir():
+            raise HTTPException(status_code=400, detail="Run output directory not found")
+
+        task = payload.get("task")
+        strategies = payload.get("strategies")
+        if strategies is not None and not isinstance(strategies, list):
+            raise HTTPException(
+                status_code=400, detail="strategies must be a list of strategy IDs"
+            )
+        strat_list = [str(s) for s in strategies] if strategies is not None else None
+        indicator_params = payload.get("indicator_params")
+        try:
+            validated = validate_replay_request(
+                original.output_path,
+                task_name=task,
+                strategies=strat_list,
+                indicator_params=indicator_params,
+                expected_run_id=original.id,
+                enforce_current_adjust=True,
+            )
+        except (ReplayValidationError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        config = {
+            k: v for k, v in dict(original.config).items() if k != "resume_from"
+        }
+        config["replayed_from"] = run_id
+        config["replayed_from_path"] = original.output_path
+        config["indicator_overrides"] = validated["indicator_overrides"]
+        if task:
+            config["replay_task"] = task
+        if strat_list is not None:
+            if original.run_type == "watchlist_run":
+                config["strategies"] = validated["effective_strategies"]
+            else:
+                config["replay_strategies"] = strat_list
+
+        run_name = payload.get("name") or f"{original.name} (replay)"
+        new_id = engine._history.create_run(
+            run_name, original.run_type, config, preset_id=original.preset_id
+        )
+        try:
+            became_active = engine.enqueue(new_id)
+        except QueueFullError as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+
+    return {
+        "ok": True,
+        "run_id": new_id,
+        "replayed_from": run_id,
+        "status": "active" if became_active else "queued",
+    }
 
 
 @router.get("/{run_id}/report")

@@ -154,3 +154,82 @@ export function buildStrategyNotesTemplate(strategyName) {
         "",
     ].join("\n");
 }
+function valuesEqual(a, b) {
+    if (Array.isArray(a) && Array.isArray(b)) {
+        return a.length === b.length && a.every((v, idx) => valuesEqual(v, b[idx]));
+    }
+    return a === b;
+}
+export function computeParamDiff(baseline, draft) {
+    const diff = {};
+    for (const [indName, draftParams] of Object.entries(draft || {})) {
+        const baseParams = baseline?.[indName] || {};
+        const indDiff = {};
+        for (const [key, newVal] of Object.entries(draftParams || {})) {
+            const oldVal = baseParams[key];
+            if (!valuesEqual(oldVal, newVal)) {
+                indDiff[key] = { from: oldVal, to: newVal };
+            }
+        }
+        if (Object.keys(indDiff).length > 0) {
+            diff[indName] = indDiff;
+        }
+    }
+    return diff;
+}
+export function parseParamInputValue(raw, templateValue) {
+    if (typeof templateValue === "boolean") {
+        if (typeof raw === "boolean")
+            return { ok: true, value: raw };
+        const norm = String(raw).trim().toLowerCase();
+        if (norm === "true")
+            return { ok: true, value: true };
+        if (norm === "false")
+            return { ok: true, value: false };
+        return { ok: false, error: "Expected boolean value" };
+    }
+    if (Array.isArray(templateValue)) {
+        const parts = String(raw)
+            .split(",")
+            .map(s => s.trim())
+            .filter(Boolean);
+        if (parts.length === 0) {
+            return { ok: false, error: "List parameter cannot be empty" };
+        }
+        const nums = [];
+        for (const p of parts) {
+            const n = Number(p);
+            if (!Number.isFinite(n)) {
+                return { ok: false, error: `Invalid number in list: ${p}` };
+            }
+            nums.push(n);
+        }
+        return { ok: true, value: nums };
+    }
+    const text = String(raw).trim();
+    if (!text) {
+        return { ok: false, error: "Parameter cannot be empty" };
+    }
+    const num = Number(text);
+    if (!Number.isFinite(num)) {
+        return { ok: false, error: `Invalid number: ${text}` };
+    }
+    return { ok: true, value: num };
+}
+export function formatDeltaBadge(baseCount, simCount) {
+    const delta = simCount - baseCount;
+    if (delta > 0)
+        return `+${delta}`;
+    return String(delta);
+}
+export function summarizeChangedParams(diff) {
+    const chips = [];
+    for (const [indName, params] of Object.entries(diff || {})) {
+        for (const [key, change] of Object.entries(params)) {
+            const fromStr = Array.isArray(change.from) ? `[${change.from.join(",")}]` : String(change.from ?? "-");
+            const toStr = Array.isArray(change.to) ? `[${change.to.join(",")}]` : String(change.to ?? "-");
+            chips.push(`${indName}.${key}: ${fromStr} → ${toStr}`);
+        }
+    }
+    return chips;
+}

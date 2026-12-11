@@ -63,7 +63,7 @@ from quantflow.web.server import create_app
 assert Path(quantflow.__file__).resolve().is_relative_to(Path(sys.argv[1])), quantflow.__file__
 scripts = {entry.name: entry for entry in distribution("quantflow").entry_points
            if entry.group == "console_scripts"}
-for name in ("quantflow-scan", "quantflow-monitor", "quantflow-tasks", "quantflow-web"):
+for name in ("quantflow-scan", "quantflow-monitor", "quantflow-tasks", "quantflow-diagnose", "quantflow-replay", "quantflow-web"):
     assert callable(scripts[name].load()), name
 
 with TestClient(create_app()) as client:

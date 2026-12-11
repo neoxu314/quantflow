@@ -9,11 +9,11 @@
     <script type="importmap">
     {
         "imports": {
-            "/utils.js": "/utils.js?v=20261210d"
+            "/utils.js": "/utils.js?v=20261211a"
         }
     }
     </script>
-    <script type="module" src="/app.js?v=20261210d"></script>
+    <script type="module" src="/app.js?v=20261211a"></script>
     <style>
         .tab-active { border-color: #3b82f6; color: #2563eb; }
         .tab-inactive { border-color: transparent; color: #6b7280; }
@@ -475,12 +475,14 @@
                                 <button class="run-subtab px-1 py-2 text-sm font-medium" data-runtab="config" style="border-bottom: 2px solid #3b82f6; color: #2563eb;">Config</button>
                                 <button class="run-subtab px-1 py-2 text-sm font-medium text-gray-500" data-runtab="progress">Progress</button>
                                 <button class="run-subtab px-1 py-2 text-sm font-medium text-gray-500" data-runtab="report">Report</button>
+                                <button id="run-subtab-diagnostics" class="run-subtab hidden px-1 py-2 text-sm font-medium text-gray-500" data-runtab="diagnostics">Funnel &amp; Simulate</button>
                                 <button class="run-subtab px-1 py-2 text-sm font-medium text-gray-500" data-runtab="files">Files</button>
                             </nav>
                         </div>
                         <div id="runtab-config" class="run-tab-content"></div>
                         <div id="runtab-progress" class="run-tab-content hidden"></div>
                         <div id="runtab-report" class="run-tab-content hidden"></div>
+                        <div id="runtab-diagnostics" class="run-tab-content hidden"></div>
                         <div id="runtab-files" class="run-tab-content hidden"></div>
                     </div>
                 </div>
